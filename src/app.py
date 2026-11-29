@@ -107,6 +107,21 @@ st.html(
         padding: 0.2rem 0.75rem !important;
         box-shadow: 0 2px 10px rgba(37, 99, 235, 0.25) !important;
     }
+    /* Kunci seluruh interaksi (select/unselect, filter, tombol) selama proses loading berlangsung */
+    div[data-testid="stElementContainer"][data-stale="true"] {
+        pointer-events: none !important;
+        user-select: none !important;
+    }
+    div[data-testid="stApp"]:has(div[data-testid="stStatusWidget"]) section[data-testid="stMain"],
+    div[data-testid="stApp"]:has(div[data-testid="stStatusWidget"]) div[data-testid="stSidebarUserContent"] {
+        pointer-events: none !important;
+        cursor: progress !important;
+    }
+    div[data-testid="stApp"]:has(div[data-testid="stStatusWidget"]) section[data-testid="stMain"] *,
+    div[data-testid="stApp"]:has(div[data-testid="stStatusWidget"]) div[data-testid="stSidebarUserContent"] * {
+        pointer-events: none !important;
+        cursor: progress !important;
+    }
     </style>
     """
 )
