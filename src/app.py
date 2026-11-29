@@ -1147,7 +1147,8 @@ else:
             has_selection = shortlisted_count > 0
             if has_selection:
                 st.markdown(
-                    f"**:material/bookmark_added: Unduh {format_ribuan(shortlisted_count)} formasi terpilih (shortlist)**"
+                    f"**:material/bookmark_added: Unduh {format_ribuan(shortlisted_count)} formasi terpilih (shortlist)** "
+                    f"&nbsp; :green-badge[Siap diunduh]"
                 )
                 st.caption(
                     f"Mengekspor khusus **{format_ribuan(shortlisted_count)} baris formasi** yang Anda centang pada tabel di atas."
@@ -1172,7 +1173,7 @@ else:
                     disabled=not has_selection,
                     on_click="ignore",
                     width="stretch",
-                    type="primary" if has_selection else "secondary",
+                    type="secondary",
                     key="dl_sel_csv",
                 )
             with b_sel2:
@@ -1193,7 +1194,7 @@ else:
                     disabled=not has_selection,
                     on_click="ignore",
                     width="stretch",
-                    type="primary" if has_selection else "secondary",
+                    type="secondary",
                     key="dl_sel_xlsx",
                 )
             with b_sel3:
@@ -1212,6 +1213,6 @@ else:
                     disabled=not has_selection,
                     on_click="ignore",
                     width="stretch",
-                    type="primary" if has_selection else "secondary",
+                    type="secondary",
                     key="dl_sel_json",
                 )
