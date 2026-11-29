@@ -79,6 +79,15 @@ st.html(
         padding: 1.05rem 1.25rem 1.15rem 1.25rem !important;
         gap: 0.35rem !important;
     }
+    @media (max-width: 640px) {
+        .st-key-kpi_card_1,
+        .st-key-kpi_card_2,
+        .st-key-kpi_card_3,
+        .st-key-kpi_card_4 {
+            padding: 0.75rem 0.85rem 0.85rem 0.85rem !important;
+            gap: 0.25rem !important;
+        }
+    }
     div[data-testid="stSidebarHeader"] {
         position: sticky !important;
         top: 0.45rem !important;
@@ -955,8 +964,8 @@ else:
     )
 
     with kpi_placeholder:
-        kpi1, kpi2, kpi3, kpi4 = st.columns(4)
-        with kpi1:
+        kpi_grid = st.grid(4, min_column_width=150, gap="small")
+        with kpi_grid.cell():
             with st.container(border=True, height="stretch", key="kpi_card_1"):
                 st.metric(
                     label="Total formasi ditampilkan",
@@ -968,7 +977,7 @@ else:
                     if total_formations_shown != len(df_master)
                     else "Seluruh hasil pencarian utama"
                 )
-        with kpi2:
+        with kpi_grid.cell():
             with st.container(border=True, height="stretch", key="kpi_card_2"):
                 st.metric(
                     label="Total kuota kebutuhan",
@@ -976,7 +985,7 @@ else:
                     icon=":material/groups:",
                 )
                 st.caption("Total alokasi kursi yang dibuka")
-        with kpi3:
+        with kpi_grid.cell():
             with st.container(border=True, height="stretch", key="kpi_card_3"):
                 st.metric(
                     label="Instansi membuka lowongan",
@@ -984,7 +993,7 @@ else:
                     icon=":material/account_balance:",
                 )
                 st.caption("Kementerian, lembaga, & pemda")
-        with kpi4:
+        with kpi_grid.cell():
             with st.container(border=True, height="stretch", key="kpi_card_4"):
                 st.metric(
                     label="Formasi terpilih (shortlist)",
@@ -993,7 +1002,7 @@ else:
                 )
                 if shortlisted_count > 0:
                     st.caption(
-                        f":green-badge[:material/check_circle: {format_ribuan(shortlisted_quota)} kuota pada baris terpilih]"
+                        f":green-badge[:material/check_circle: {format_ribuan(shortlisted_quota)} kuota terpilih]"
                     )
                 else:
                     st.caption("Centang baris tabel untuk memilih")
