@@ -117,6 +117,9 @@ st.html(
         padding: 0.2rem 0.75rem !important;
         box-shadow: 0 2px 10px rgba(37, 99, 235, 0.25) !important;
     }
+    div[data-testid="stExpander"] ol {
+        padding-left: 2.35rem !important;
+    }
     /* Kunci TOTAL seluruh interaksi (filter, atur kolom, expander, checkbox, popover)
        sejak milidetik ke-0 rerun berjalan ([data-stale="true"] atau [data-testid="stStatusWidget"]) */
     body:has([data-testid="stStatusWidget"]) section[data-testid="stMain"],
@@ -269,6 +272,22 @@ def style_formations_for_grid(df_view: pd.DataFrame) -> Styler | pd.DataFrame:
     return df_view.style.format(formatters)
 
 
+def _render_expander_close_footer(label: str = "Tutup daftar ini") -> None:
+    """Tombol tutup expander di bagian bawah agar tidak perlu scroll ke atas lagi."""
+    st.html(
+        f"""
+        <div style="display:flex;justify-content:flex-end;margin-top:0.5rem;">
+            <button type="button"
+                onclick="const d=this.closest('details');if(d){{d.open=false;const s=d.querySelector('summary');if(s)s.scrollIntoView({{behavior:'smooth',block:'nearest'}});}}"
+                style="background:var(--secondary-background-color);color:var(--text-color);border:1px solid rgba(148,163,184,0.4);border-radius:0.45rem;padding:0.35rem 0.85rem;font-size:0.82rem;font-weight:600;cursor:pointer;">
+                ▲ {label}
+            </button>
+        </div>
+        """,
+        unsafe_allow_javascript=True,
+    )
+
+
 def render_formation_detail_card(row: pd.Series, item_number: int | None = None) -> None:
     """
     Merender kartu detail lengkap satu formasi (Deskripsi Pekerjaan & daftar bernomor
@@ -304,6 +323,7 @@ def render_formation_detail_card(row: pd.Series, item_number: int | None = None)
                 expanded=False,
             ):
                 st.markdown("\n".join(f"{idx_p}. `{p}`" for idx_p, p in enumerate(pend_items, start=1)))
+                _render_expander_close_footer("Tutup daftar jurusan")
         else:
             st.markdown(f":material/school: **Kualifikasi Pendidikan:** `{raw_pend}`")
 
@@ -736,6 +756,21 @@ if search_submitted or auto_triggered:
                     f"Berhasil memuat {format_ribuan(len(df_result))} formasi!",
                     icon=":material/check_circle:",
                 )
+                # Otomatis tutup sidebar setelah pencarian berhasil agar area tabel langsung lega
+                st.html(
+                    """
+                    <script>
+                    setTimeout(() => {
+                        const sb = document.querySelector('section[data-testid="stSidebar"]');
+                        if (sb && sb.getAttribute('data-collapsed') === 'false') {
+                            const btn = document.querySelector('[data-testid="stSidebarCollapseButton"] button');
+                            if (btn) btn.click();
+                        }
+                    }, 120);
+                    </script>
+                    """,
+                    unsafe_allow_javascript=True,
+                )
             except SSCASNFetchError as fetch_err:
                 loading_skeleton_slot.empty()
                 status_box.update(
@@ -1118,6 +1153,7 @@ else:
                 )
                 if chosen_inspect_idx is not None:
                     render_formation_detail_card(df_scope.iloc[chosen_inspect_idx])
+                _render_expander_close_footer("Tutup detail formasi")
 
         _render_detail_inspector_fragment(df_filtered, st.session_state["table_version"])
 
@@ -1155,6 +1191,7 @@ else:
                 st.caption(f"Menampilkan {max_cards} kartu detail pertama dari {format_ribuan(len(df_selected))} baris terpilih.")
             for idx, row in df_selected.iloc[:max_cards].iterrows():
                 render_formation_detail_card(row, item_number=int(idx) + 1)
+            _render_expander_close_footer("Tutup pratinjau shortlist")
 
     # ------------------------------------------------------------------------
     # FR-4: Dual-Mode Export Engine (Deferred On-Click Callables — 0 RAM/CPU saat idle!)
