@@ -15,6 +15,7 @@ import re
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple
 
@@ -224,6 +225,11 @@ st.html(
     .st-key-btn_sidebar_open_saved button:hover {
         filter: brightness(1.08) !important;
     }
+    .st-key-presets_ls_bridge {
+        display: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
     @media (max-width: 640px) {
         .st-key-explore_kpi_grid [data-testid="stGridCell"] {
             padding: 0.75rem 0.85rem 0.8rem 0.85rem !important;
@@ -323,10 +329,46 @@ DEFAULT_VISIBLE_TABLE_COLUMNS: List[str] = [
 ]
 
 
-QUICK_SEARCH_PRESETS: List[Tuple[str, str, str, str]] = [
-    ("S-1 FISIKA • CPNS • Umum", "S-1 FISIKA", "CPNS", "Umum"),
-    ("S-1 ANTROPOLOGI SOSIAL • CPNS • Umum", "S-1 ANTROPOLOGI SOSIAL", "CPNS", "Umum"),
-]
+MAX_QUICK_PRESETS: int = 2
+
+_PRESETS_LS_COMPONENT = getattr(sys, "_sscasn_presets_ls_comp_v1", None)
+if _PRESETS_LS_COMPONENT is None:
+    _PRESETS_LS_COMPONENT = st.components.v2.component(
+        "sscasn_quick_presets_storage_v1",
+        css="""
+        :host {
+            display: none !important;
+            height: 0 !important;
+        }
+        """,
+        js="""
+        export default function(component) {
+            const { data, setStateValue } = component;
+            const STORAGE_KEY = "sscasn_user_quick_presets_v1";
+            try {
+                const mode = data?.mode || "read";
+                const nonce = data?.nonce || "";
+                if (mode === "write" && typeof data?.payload === "string") {
+                    window.localStorage.setItem(STORAGE_KEY, data.payload);
+                    window.__sscasnSyncedNonce = nonce;
+                    return;
+                }
+                if (nonce && window.__sscasnSyncedNonce !== nonce) {
+                    window.__sscasnSyncedNonce = nonce;
+                    const stored = window.localStorage.getItem(STORAGE_KEY);
+                    if (stored && stored !== "[]") {
+                        setStateValue("raw_json", stored);
+                    }
+                }
+            } catch (err) {
+                if (data?.nonce) {
+                    window.__sscasnSyncedNonce = data.nonce;
+                }
+            }
+        }
+        """,
+    )
+    setattr(sys, "_sscasn_presets_ls_comp_v1", _PRESETS_LS_COMPONENT)
 
 
 # ============================================================================
@@ -339,8 +381,13 @@ def init_session_state() -> None:
         "search_meta": {},
         "pendidikan_candidates": [],
         "saved_formations": {},
+        "user_quick_presets": [],
         "nav_main_menu": "explore",
         "table_version": 0,
+        "_presets_hydrated": False,
+        "_presets_dirty_write": False,
+        "_presets_session_nonce": uuid.uuid4().hex,
+        "_pending_preset_toast": "",
         "_collapse_sidebar_seq": 0,
         "_last_collapsed_seq": 0,
         "_tab_jump_seq": 0,
@@ -377,14 +424,144 @@ def init_session_state() -> None:
             st.session_state["_auto_trigger_search"] = True
 
 
-def _apply_quick_preset(pend: str, pengadaan: str, formasi: str) -> None:
-    """Callback 1-klik: mengisi seluruh filter dan langsung memicu pencarian."""
-    st.session_state["select_pendidikan_v3"] = pend
-    st.session_state["select_jenis_pengadaan"] = pengadaan
-    st.session_state["select_jenis_formasi"] = formasi
-    st.session_state["input_instansi"] = None
-    st.session_state["input_jabatan"] = None
+def _build_quick_preset_dict(
+    pend: str, pengadaan: str, formasi: str, instansi: str, jabatan: str
+) -> Dict[str, str]:
+    """Menyusun struktur dict dan label rapi untuk 1 item Pintasan 1-Klik pribadi."""
+    pend_c = pend.strip()
+    inst_c = instansi.strip()
+    jab_c = jabatan.strip()
+    pend_display = pend_c if pend_c else "Semua Jurusan"
+    parts = [pend_display, pengadaan, formasi]
+    if inst_c:
+        parts.append(inst_c)
+    if jab_c:
+        parts.append(jab_c)
+    label = " • ".join(parts)
+    preset_id = "|".join(
+        [pend_c.upper(), pengadaan, formasi, inst_c.upper(), jab_c.upper()]
+    )
+    return {
+        "id": preset_id,
+        "label": label,
+        "pend": pend_c,
+        "pengadaan": pengadaan,
+        "formasi": formasi,
+        "instansi": inst_c,
+        "jabatan": jab_c,
+    }
+
+
+def _parse_presets_json(raw_json: Any) -> List[Dict[str, str]]:
+    """Mem-parsing JSON Pintasan 1-Klik dari localStorage secara aman dan tervalidasi (maks 2)."""
+    if not raw_json:
+        return []
+    try:
+        parsed = json.loads(raw_json) if isinstance(raw_json, str) else raw_json
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+
+    seen_ids: set[str] = set()
+    cleaned: List[Dict[str, str]] = []
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        pend = str(item.get("pend", "") or "").strip()
+        pengadaan = str(item.get("pengadaan", "Semua Pengadaan") or "Semua Pengadaan").strip()
+        if pengadaan not in JENIS_PENGADAAN_OPTIONS:
+            pengadaan = "Semua Pengadaan"
+        formasi = str(item.get("formasi", "Semua Jenis Formasi") or "Semua Jenis Formasi").strip()
+        if formasi not in JENIS_FORMASI_OPTIONS:
+            formasi = "Semua Jenis Formasi"
+        instansi = str(item.get("instansi", "") or "").strip()
+        jabatan = str(item.get("jabatan", "") or "").strip()
+        entry = _build_quick_preset_dict(pend, pengadaan, formasi, instansi, jabatan)
+        if entry["id"] not in seen_ids:
+            seen_ids.add(entry["id"])
+            cleaned.append(entry)
+        if len(cleaned) >= MAX_QUICK_PRESETS:
+            break
+    return cleaned
+
+
+def _on_presets_ls_change() -> None:
+    """Callback sinkronisasi awal Pintasan 1-Klik dari localStorage browser ke session_state."""
+    if st.session_state.get("_presets_hydrated", False):
+        return
+    comp_val = st.session_state.get("presets_ls_bridge")
+    raw = (
+        comp_val.get("raw_json")
+        if isinstance(comp_val, dict)
+        else getattr(comp_val, "raw_json", "[]")
+    )
+    st.session_state["user_quick_presets"] = _parse_presets_json(raw)
+    st.session_state["_presets_hydrated"] = True
+
+
+def _apply_quick_preset(preset: Dict[str, str]) -> None:
+    """Callback 1-klik: mengisi seluruh filter pribadi dan langsung memicu pencarian."""
+    st.session_state["select_pendidikan_v3"] = preset.get("pend") or None
+    st.session_state["select_jenis_pengadaan"] = (
+        preset.get("pengadaan") or "Semua Pengadaan"
+    )
+    st.session_state["select_jenis_formasi"] = (
+        preset.get("formasi") or "Semua Jenis Formasi"
+    )
+    st.session_state["input_instansi"] = preset.get("instansi") or None
+    st.session_state["input_jabatan"] = preset.get("jabatan") or None
+    st.session_state["chk_save_quick_preset"] = False
     st.session_state["_auto_trigger_search"] = True
+
+
+def _delete_quick_preset(idx: int) -> None:
+    """Menghapus 1 Pintasan 1-Klik pribadi dan menandai penulisan ulang ke localStorage."""
+    presets = list(st.session_state.get("user_quick_presets", []))
+    if 0 <= idx < len(presets):
+        presets.pop(idx)
+        st.session_state["user_quick_presets"] = presets
+        st.session_state["_presets_hydrated"] = True
+        st.session_state["_presets_dirty_write"] = True
+        st.session_state["_pending_preset_toast"] = "Pintasan 1-Klik dihapus dari browser Anda."
+
+
+def _on_search_submit_click() -> None:
+    """Menyimpan filter aktif sebagai Pintasan 1-Klik bila checkbox dicentang saat klik Cari."""
+    if not st.session_state.get("chk_save_quick_preset", False):
+        return
+    st.session_state["chk_save_quick_preset"] = False
+
+    pend = str(st.session_state.get("select_pendidikan_v3") or "").strip()
+    pengadaan = str(
+        st.session_state.get("select_jenis_pengadaan") or "Semua Pengadaan"
+    )
+    formasi = str(
+        st.session_state.get("select_jenis_formasi") or "Semua Jenis Formasi"
+    )
+    instansi = str(st.session_state.get("input_instansi") or "").strip()
+    jabatan = str(st.session_state.get("input_jabatan") or "").strip()
+
+    entry = _build_quick_preset_dict(pend, pengadaan, formasi, instansi, jabatan)
+    presets = list(st.session_state.get("user_quick_presets", []))
+    if any(p.get("id") == entry["id"] for p in presets):
+        st.session_state["_pending_preset_toast"] = (
+            "Pintasan 1-Klik ini sudah ada di daftar Anda."
+        )
+        return
+    if len(presets) >= MAX_QUICK_PRESETS:
+        st.session_state["_pending_preset_toast"] = (
+            f"Maksimal {MAX_QUICK_PRESETS} Pintasan 1-Klik. Hapus salah satu terlebih dahulu."
+        )
+        return
+
+    presets.append(entry)
+    st.session_state["user_quick_presets"] = presets
+    st.session_state["_presets_hydrated"] = True
+    st.session_state["_presets_dirty_write"] = True
+    st.session_state["_pending_preset_toast"] = (
+        f"Disimpan ke Pintasan 1-Klik ({len(presets)}/{MAX_QUICK_PRESETS})!"
+    )
 
 
 def _request_tab_jump(target: str, collapse_mobile_sidebar: bool = False) -> None:
@@ -1140,6 +1317,10 @@ def load_instansi_jabatan_options(spf_url: str, is_demo: bool) -> Tuple[List[str
 # ============================================================================
 # 4. SIDEBAR: PANEL KONTROL PENCARIAN DINAMIS (FR-1 & NFR-2)
 # ============================================================================
+_pending_preset_msg = st.session_state.pop("_pending_preset_toast", "")
+if _pending_preset_msg:
+    st.toast(_pending_preset_msg, icon=":material/bolt:")
+
 with st.sidebar:
     sidebar_saved_cnt = len(st.session_state.get("saved_formations", {}))
     st.button(
@@ -1152,18 +1333,40 @@ with st.sidebar:
         help="Buka tab Formasi Tersimpan untuk melihat daftar simpanan dan membandingkan 2 formasi.",
     )
     st.divider()
-    st.subheader(":material/bolt: Pintasan 1-Klik")
-    for idx_q, (q_label, q_pend, q_pengadaan, q_formasi) in enumerate(QUICK_SEARCH_PRESETS):
-        st.button(
-            q_label,
-            icon=":material/rocket_launch:",
-            type="primary",
-            key=f"btn_quick_sidebar_{idx_q}",
-            width="stretch",
-            on_click=_apply_quick_preset,
-            args=(q_pend, q_pengadaan, q_formasi),
-            help=f"Klik 1x untuk langsung mencari {q_label}.",
+    user_presets: List[Dict[str, str]] = st.session_state.get("user_quick_presets", [])
+    st.subheader(f":material/bolt: Pintasan 1-Klik ({len(user_presets)}/{MAX_QUICK_PRESETS})")
+    if not user_presets:
+        st.caption(
+            "Belum ada pintasan tersimpan. Atur filter di bawah lalu centang "
+            "**Simpan sebagai Pintasan 1-Klik** sebelum klik **Cari**."
         )
+    else:
+        for idx_q, preset_item in enumerate(user_presets):
+            q_col_btn, q_col_del = st.columns(
+                [5.2, 1.0], gap="xxsmall", vertical_alignment="center", wrap=False
+            )
+            with q_col_btn:
+                st.button(
+                    preset_item["label"],
+                    icon=":material/rocket_launch:",
+                    type="primary",
+                    key=f"btn_quick_sidebar_{idx_q}",
+                    width="stretch",
+                    wrap=True,
+                    on_click=_apply_quick_preset,
+                    args=(preset_item,),
+                    help=f"Klik 1x untuk langsung mencari: {preset_item['label']}",
+                )
+            with q_col_del:
+                st.button(
+                    ":material/delete:",
+                    type="secondary",
+                    key=f"btn_del_quick_sidebar_{idx_q}",
+                    width="stretch",
+                    on_click=_delete_quick_preset,
+                    args=(idx_q,),
+                    help="Hapus pintasan 1-klik ini",
+                )
 
     st.divider()
     st.subheader(":material/travel_explore: Parameter Pencarian")
@@ -1182,14 +1385,14 @@ with st.sidebar:
         "Kualifikasi Pendidikan",
         options=pendidikan_options,
         index=None,
-        placeholder="Ketik jurusan, misal: Fisika, Antropologi Sosial",
+        placeholder="Ketik jurusan, misal: S-1 Akuntansi, S-1 Ilmu Hukum",
         accept_new_options=True,
         filter_mode="contains",
         on_change="ignore",
         key="select_pendidikan_v3",
         help=(
-            "Ketik kata kunci jurusan (misal: Fisika) untuk langsung memunculkan seluruh pilihan resmi "
-            "di dropdown, kosongkan untuk semua jurusan, atau ketik bebas lalu tekan Enter."
+            "Ketik kata kunci jurusan untuk memunculkan seluruh pilihan resmi di dropdown, "
+            "kosongkan untuk semua jurusan, atau ketik bebas lalu tekan Enter."
         ),
     )
     pendidikan_input = (pendidikan_selected or "").strip()
@@ -1242,12 +1445,30 @@ with st.sidebar:
     )
     jabatan_input = (jabatan_selected or "").strip()
 
+    presets_count_now = len(st.session_state.get("user_quick_presets", []))
+    presets_is_full = presets_count_now >= MAX_QUICK_PRESETS
+    st.checkbox(
+        f"Simpan sebagai Pintasan 1-Klik ({presets_count_now}/{MAX_QUICK_PRESETS})",
+        value=False,
+        key="chk_save_quick_preset",
+        disabled=presets_is_full,
+        on_change="ignore",
+        help=(
+            f"Maksimal {MAX_QUICK_PRESETS} pintasan penuh — hapus salah satu di atas jika ingin mengganti."
+            if presets_is_full
+            else "Centang sebelum klik Cari untuk menyimpan kombinasi filter ini ke browser Anda (maksimal 2)."
+        ),
+    )
+    if presets_is_full:
+        st.caption(":material/info: Kuota Pintasan 1-Klik penuh (2/2). Hapus salah satu di atas untuk mengganti.")
+
     search_submitted = st.button(
         "Cari & Tarik Data Formasi",
         icon=":material/search:",
         type="primary",
         width="stretch",
         key="btn_search_formations",
+        on_click=_on_search_submit_click,
     )
 
     st.divider()
@@ -1562,23 +1783,25 @@ with tab_explore:
 
     if df_master is None:
         st.info(
-            "Pilih **Kualifikasi Pendidikan** di panel sebelah kiri lalu klik **Cari & Tarik Data Formasi**, "
-            "atau gunakan **Pintasan 1-Klik** di bawah ini.\n\n"
-            "Tips: Setelah melakukan pencarian, URL di browser otomatis tersimpan sehingga jika di-refresh (`F5`) "
-            "atau di-bookmark di HP, pencarian Anda langsung berjalan otomatis.",
+            "Pilih **Kualifikasi Pendidikan** dan filter opsional di panel sebelah kiri lalu klik "
+            "**Cari & Tarik Data Formasi**.\n\n"
+            "Tips: Centang **Simpan sebagai Pintasan 1-Klik** sebelum mencari untuk membuat tombol "
+            "pintasan pribadi di browser Anda (maksimal 2), atau bookmark URL browser setelah pencarian.",
             title="Belum Ada Data Formasi Dimuat",
             icon=":material/info:",
         )
-        with st.container(horizontal=True):
-            for idx_q, (q_label, q_pend, q_pengadaan, q_formasi) in enumerate(QUICK_SEARCH_PRESETS):
-                st.button(
-                    q_label,
-                    icon=":material/bolt:",
-                    key=f"btn_quick_main_{idx_q}",
-                    type="primary",
-                    on_click=_apply_quick_preset,
-                    args=(q_pend, q_pengadaan, q_formasi),
-                )
+        main_user_presets: List[Dict[str, str]] = st.session_state.get("user_quick_presets", [])
+        if main_user_presets:
+            with st.container(horizontal=True):
+                for idx_q, preset_item in enumerate(main_user_presets):
+                    st.button(
+                        preset_item["label"],
+                        icon=":material/bolt:",
+                        key=f"btn_quick_main_{idx_q}",
+                        type="primary",
+                        on_click=_apply_quick_preset,
+                        args=(preset_item,),
+                    )
     elif df_master.empty:
         st.warning(
             "Coba longgarkan filter *Nama Instansi*, *Nama Jabatan*, atau periksa kembali *Kualifikasi Pendidikan*.",
@@ -2141,3 +2364,20 @@ with tab_explore:
 
 with tab_saved:
     _render_saved_formations_panel()
+
+# Sinkronisasi Pintasan 1-Klik pribadi ke localStorage browser masing-masing pengguna
+_ls_write_mode = bool(st.session_state.pop("_presets_dirty_write", False))
+_ls_payload = (
+    json.dumps(st.session_state.get("user_quick_presets", []), ensure_ascii=False)
+    if _ls_write_mode
+    else None
+)
+_PRESETS_LS_COMPONENT(
+    key="presets_ls_bridge",
+    data={
+        "mode": "write" if _ls_write_mode else "read",
+        "payload": _ls_payload,
+        "nonce": st.session_state.get("_presets_session_nonce", ""),
+    },
+    on_raw_json_change=_on_presets_ls_change,
+)
