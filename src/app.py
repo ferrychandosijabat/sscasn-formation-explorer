@@ -804,19 +804,26 @@ else:
     default_cols = [c for c in DEFAULT_VISIBLE_TABLE_COLUMNS if c in all_available_cols]
 
     with hdr_col2:
-        with st.popover(":material/view_column: Atur tampilan kolom tabel", width="stretch"):
-            st.markdown("**Pilih kolom yang ingin ditampilkan di layar:**")
-            st.caption(
-                "Menyembunyikan kolom di layar mencegah *horizontal scrolling* berlebih. "
-                "Saat diekspor ke CSV/Excel/JSON, seluruh kolom tetap disertakan lengkap."
+        with st.container(horizontal=True, horizontal_alignment="right"):
+            st.link_button(
+                "Portal SSCASN",
+                url="https://sscasn.bkn.go.id/daftar-formasi/",
+                icon=":material/open_in_new:",
+                help="Buka halaman daftar formasi resmi SSCASN BKN di tab baru (1x klik).",
             )
-            selected_visible_cols = st.multiselect(
-                "Kolom aktif",
-                options=all_available_cols,
-                default=default_cols,
-                key="multiselect_visible_columns_v2",
-                label_visibility="collapsed",
-            )
+            with st.popover(":material/view_column: Atur kolom"):
+                st.markdown("**Pilih kolom yang ingin ditampilkan di layar:**")
+                st.caption(
+                    "Menyembunyikan kolom di layar mencegah *horizontal scrolling* berlebih. "
+                    "Saat diekspor ke CSV/Excel/JSON, seluruh kolom tetap disertakan lengkap."
+                )
+                selected_visible_cols = st.multiselect(
+                    "Kolom aktif",
+                    options=all_available_cols,
+                    default=default_cols,
+                    key="multiselect_visible_columns_v2",
+                    label_visibility="collapsed",
+                )
 
     active_display_cols = (
         [c for c in all_available_cols if c in selected_visible_cols]
