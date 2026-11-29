@@ -127,29 +127,32 @@ st.set_page_config(
 st.html(
     """
     <style>
-    .st-key-kpi_card_1,
-    .st-key-kpi_card_2,
-    .st-key-kpi_card_3,
-    .st-key-kpi_card_4 {
-        padding: 1.05rem 1.25rem 1.15rem 1.25rem !important;
-        gap: 0.35rem !important;
+    .st-key-explore_kpi_grid :has(> [data-testid="stGridCell"]),
+    .st-key-saved_kpi_grid :has(> [data-testid="stGridCell"]) {
+        grid-auto-rows: 1fr !important;
     }
-    .st-key-saved_kpi_1,
-    .st-key-saved_kpi_2,
-    .st-key-saved_kpi_3,
-    .st-key-saved_kpi_4 {
+    .st-key-explore_kpi_grid [data-testid="stGridCell"] {
+        background-color: var(--secondary-background-color) !important;
+        padding: 1.0rem 1.15rem 1.05rem 1.15rem !important;
+    }
+    .st-key-saved_kpi_grid [data-testid="stGridCell"] {
+        background-color: var(--secondary-background-color) !important;
         padding: 0.75rem 0.95rem 0.8rem 0.95rem !important;
-        gap: 0.2rem !important;
+    }
+    .st-key-explore_kpi_grid [data-testid="stGridCellContent"],
+    .st-key-saved_kpi_grid [data-testid="stGridCellContent"] {
+        justify-content: space-between !important;
+        gap: 0.25rem !important;
     }
     .st-key-main_nav_tabs [role="tablist"] {
         display: flex !important;
         width: 100% !important;
         gap: 0.65rem !important;
         overflow: visible !important;
-        background: rgba(15, 23, 42, 0.55) !important;
-        border: 1.5px solid rgba(148, 163, 184, 0.32) !important;
+        background-color: var(--secondary-background-color) !important;
+        border: 1.5px solid rgba(148, 163, 184, 0.42) !important;
         border-radius: 0.85rem !important;
-        padding: 0.65rem 0.8rem !important;
+        padding: 0.6rem 0.75rem !important;
     }
     .st-key-main_nav_tabs [role="tablist"]::after,
     .st-key-main_nav_tabs .react-aria-SelectionIndicator {
@@ -165,6 +168,11 @@ st.html(
         transition: all 0.18s ease !important;
         white-space: normal !important;
         text-align: center !important;
+        color: #ffffff !important;
+    }
+    .st-key-main_nav_tabs [data-testid="stTab"] p,
+    .st-key-main_nav_tabs [data-testid="stTab"] span {
+        color: #ffffff !important;
     }
     .st-key-main_nav_tabs [data-testid="stTab"] p {
         font-size: 1.04rem !important;
@@ -172,32 +180,34 @@ st.html(
         letter-spacing: 0.01em !important;
     }
     .st-key-main_nav_tabs [data-testid="stTab"]:nth-child(1) {
-        background: linear-gradient(135deg, rgba(13, 148, 136, 0.36), rgba(20, 184, 166, 0.32)) !important;
-        border: 1.5px solid rgba(94, 234, 212, 0.72) !important;
-        color: #ccfbf1 !important;
+        background: linear-gradient(135deg, #25736d 0%, #2d8a83 100%) !important;
+        border: 1.5px solid rgba(20, 184, 166, 0.45) !important;
+        opacity: 0.88 !important;
     }
     .st-key-main_nav_tabs [data-testid="stTab"]:nth-child(1):hover {
-        background: linear-gradient(135deg, rgba(13, 148, 136, 0.55), rgba(20, 184, 166, 0.50)) !important;
+        opacity: 0.96 !important;
+        filter: brightness(1.04) !important;
     }
     .st-key-main_nav_tabs [data-testid="stTab"]:nth-child(1)[aria-selected="true"] {
         background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%) !important;
-        border: 2px solid #5eead4 !important;
-        color: #ffffff !important;
-        box-shadow: 0 4px 16px rgba(20, 184, 166, 0.42) !important;
+        border: 2px solid #2dd4bf !important;
+        opacity: 1 !important;
+        box-shadow: 0 4px 14px rgba(13, 148, 136, 0.36), inset 0 0 0 1px rgba(255, 255, 255, 0.35) !important;
     }
     .st-key-main_nav_tabs [data-testid="stTab"]:nth-child(2) {
-        background: linear-gradient(135deg, rgba(147, 51, 234, 0.38), rgba(219, 39, 119, 0.36)) !important;
-        border: 1.5px solid rgba(244, 114, 182, 0.78) !important;
-        color: #fdf2f8 !important;
+        background: linear-gradient(135deg, #7c3aed 0%, #be185d 100%) !important;
+        border: 1.5px solid rgba(236, 72, 153, 0.45) !important;
+        opacity: 0.88 !important;
     }
     .st-key-main_nav_tabs [data-testid="stTab"]:nth-child(2):hover {
-        background: linear-gradient(135deg, rgba(147, 51, 234, 0.58), rgba(219, 39, 119, 0.56)) !important;
+        opacity: 0.96 !important;
+        filter: brightness(1.04) !important;
     }
     .st-key-main_nav_tabs [data-testid="stTab"]:nth-child(2)[aria-selected="true"] {
         background: linear-gradient(135deg, #9333ea 0%, #db2777 100%) !important;
-        border: 2px solid #f9a8d4 !important;
-        color: #ffffff !important;
-        box-shadow: 0 4px 16px rgba(219, 39, 119, 0.45) !important;
+        border: 2px solid #f472b6 !important;
+        opacity: 1 !important;
+        box-shadow: 0 4px 14px rgba(219, 39, 119, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.35) !important;
     }
     .st-key-btn_sidebar_open_saved button {
         background: linear-gradient(135deg, #9333ea 0%, #db2777 100%) !important;
@@ -207,28 +217,21 @@ st.html(
         font-weight: 700 !important;
         box-shadow: 0 3px 12px rgba(219, 39, 119, 0.32) !important;
     }
+    .st-key-btn_sidebar_open_saved button p,
+    .st-key-btn_sidebar_open_saved button span {
+        color: #ffffff !important;
+    }
     .st-key-btn_sidebar_open_saved button:hover {
         filter: brightness(1.08) !important;
     }
     @media (max-width: 640px) {
-        .st-key-kpi_card_1,
-        .st-key-kpi_card_2,
-        .st-key-kpi_card_3,
-        .st-key-kpi_card_4 {
-            padding: 0.75rem 0.85rem 0.85rem 0.85rem !important;
-            gap: 0.25rem !important;
+        .st-key-explore_kpi_grid [data-testid="stGridCell"] {
+            padding: 0.75rem 0.85rem 0.8rem 0.85rem !important;
         }
-        .st-key-saved_kpi_1,
-        .st-key-saved_kpi_2,
-        .st-key-saved_kpi_3,
-        .st-key-saved_kpi_4 {
+        .st-key-saved_kpi_grid [data-testid="stGridCell"] {
             padding: 0.55rem 0.7rem 0.6rem 0.7rem !important;
-            gap: 0.15rem !important;
         }
-        .st-key-saved_kpi_1 [data-testid="stMetricValue"],
-        .st-key-saved_kpi_2 [data-testid="stMetricValue"],
-        .st-key-saved_kpi_3 [data-testid="stMetricValue"],
-        .st-key-saved_kpi_4 [data-testid="stMetricValue"] {
+        .st-key-saved_kpi_grid [data-testid="stMetricValue"] {
             font-size: 1.45rem !important;
         }
         .st-key-main_nav_tabs [role="tablist"] {
@@ -615,6 +618,7 @@ def render_formation_detail_card(
                 "Buka Portal Formasi SSCASN",
                 url="https://sscasn.bkn.go.id/daftar-formasi/",
                 icon=":material/open_in_new:",
+                type="primary",
             )
             st.link_button(
                 "Daftar / Login SSCASN",
@@ -838,35 +842,33 @@ def _render_saved_formations_panel() -> None:
             int(df_saved["Instansi"].nunique()) if "Instansi" in df_saved.columns else 0
         )
 
-        saved_kpi_grid = st.grid(4, min_column_width=145, gap="small")
+        saved_kpi_grid = st.grid(
+            4, min_column_width=145, gap="small", border=True, key="saved_kpi_grid"
+        )
         with saved_kpi_grid.cell():
-            with st.container(border=True, height="stretch", key="saved_kpi_1"):
-                st.metric(
-                    label="Total Formasi",
-                    value=format_ribuan(len(df_saved)),
-                    icon=":material/bookmarks:",
-                )
+            st.metric(
+                label="Total Formasi",
+                value=format_ribuan(len(df_saved)),
+                icon=":material/bookmarks:",
+            )
         with saved_kpi_grid.cell():
-            with st.container(border=True, height="stretch", key="saved_kpi_2"):
-                st.metric(
-                    label="Total Kuota",
-                    value=format_ribuan(total_saved_quota),
-                    icon=":material/groups:",
-                )
+            st.metric(
+                label="Total Kuota",
+                value=format_ribuan(total_saved_quota),
+                icon=":material/groups:",
+            )
         with saved_kpi_grid.cell():
-            with st.container(border=True, height="stretch", key="saved_kpi_3"):
-                st.metric(
-                    label="Total Instansi",
-                    value=format_ribuan(total_saved_inst),
-                    icon=":material/account_balance:",
-                )
+            st.metric(
+                label="Total Instansi",
+                value=format_ribuan(total_saved_inst),
+                icon=":material/account_balance:",
+            )
         with saved_kpi_grid.cell():
-            with st.container(border=True, height="stretch", key="saved_kpi_4"):
-                st.metric(
-                    label="Kuota Terbanyak",
-                    value=format_ribuan(max_saved_quota),
-                    icon=":material/trending_up:",
-                )
+            st.metric(
+                label="Kuota Terbanyak",
+                value=format_ribuan(max_saved_quota),
+                icon=":material/trending_up:",
+            )
 
         preview_cols = [
             c
@@ -1155,6 +1157,7 @@ with st.sidebar:
         st.button(
             q_label,
             icon=":material/rocket_launch:",
+            type="primary",
             key=f"btn_quick_sidebar_{idx_q}",
             width="stretch",
             on_click=_apply_quick_preset,
@@ -1572,7 +1575,7 @@ with tab_explore:
                     q_label,
                     icon=":material/bolt:",
                     key=f"btn_quick_main_{idx_q}",
-                    type="primary" if idx_q == 0 else "secondary",
+                    type="primary",
                     on_click=_apply_quick_preset,
                     args=(q_pend, q_pengadaan, q_formasi),
                 )
@@ -1718,6 +1721,7 @@ with tab_explore:
                     "Portal SSCASN",
                     url="https://sscasn.bkn.go.id/daftar-formasi/",
                     icon=":material/open_in_new:",
+                    type="primary",
                     help="Buka halaman daftar formasi resmi SSCASN BKN di tab baru (1x klik).",
                 )
                 with st.popover(":material/view_column: Atur Kolom"):
@@ -1832,48 +1836,46 @@ with tab_explore:
         )
 
         with kpi_placeholder:
-            kpi_grid = st.grid(4, min_column_width=150, gap="small")
+            kpi_grid = st.grid(
+                4, min_column_width=150, gap="small", border=True, key="explore_kpi_grid"
+            )
             with kpi_grid.cell():
-                with st.container(border=True, height="stretch", key="kpi_card_1"):
-                    st.metric(
-                        label="Total Formasi Ditampilkan",
-                        value=format_ribuan(total_formations_shown),
-                        icon=":material/list_alt:",
-                    )
+                st.metric(
+                    label="Total Formasi Ditampilkan",
+                    value=format_ribuan(total_formations_shown),
+                    icon=":material/list_alt:",
+                )
+                st.caption(
+                    f"Dari {format_ribuan(len(df_master))} hasil pencarian utama"
+                    if total_formations_shown != len(df_master)
+                    else "Seluruh hasil pencarian utama"
+                )
+            with kpi_grid.cell():
+                st.metric(
+                    label="Total Kuota Kebutuhan",
+                    value=format_ribuan(total_quota_shown),
+                    icon=":material/groups:",
+                )
+                st.caption("Total alokasi kursi yang dibuka")
+            with kpi_grid.cell():
+                st.metric(
+                    label="Instansi Membuka Lowongan",
+                    value=format_ribuan(unique_agencies_shown),
+                    icon=":material/account_balance:",
+                )
+                st.caption("Kementerian, lembaga, & pemda")
+            with kpi_grid.cell():
+                st.metric(
+                    label="Formasi Terpilih (Shortlist)",
+                    value=format_ribuan(shortlisted_count),
+                    icon=":material/bookmark_star:",
+                )
+                if shortlisted_count > 0:
                     st.caption(
-                        f"Dari {format_ribuan(len(df_master))} hasil pencarian utama"
-                        if total_formations_shown != len(df_master)
-                        else "Seluruh hasil pencarian utama"
+                        f":green-badge[:material/check_circle: {format_ribuan(shortlisted_quota)} Kuota Terpilih]"
                     )
-            with kpi_grid.cell():
-                with st.container(border=True, height="stretch", key="kpi_card_2"):
-                    st.metric(
-                        label="Total Kuota Kebutuhan",
-                        value=format_ribuan(total_quota_shown),
-                        icon=":material/groups:",
-                    )
-                    st.caption("Total alokasi kursi yang dibuka")
-            with kpi_grid.cell():
-                with st.container(border=True, height="stretch", key="kpi_card_3"):
-                    st.metric(
-                        label="Instansi Membuka Lowongan",
-                        value=format_ribuan(unique_agencies_shown),
-                        icon=":material/account_balance:",
-                    )
-                    st.caption("Kementerian, lembaga, & pemda")
-            with kpi_grid.cell():
-                with st.container(border=True, height="stretch", key="kpi_card_4"):
-                    st.metric(
-                        label="Formasi Terpilih (Shortlist)",
-                        value=format_ribuan(shortlisted_count),
-                        icon=":material/bookmark_star:",
-                    )
-                    if shortlisted_count > 0:
-                        st.caption(
-                            f":green-badge[:material/check_circle: {format_ribuan(shortlisted_quota)} Kuota Terpilih]"
-                        )
-                    else:
-                        st.caption("Centang baris tabel untuk memilih")
+                else:
+                    st.caption("Centang baris tabel untuk memilih")
 
         # Panel Inspeksi Cepat Detail Deskripsi & Persyaratan Administrasi
         # Tanpa on_change="rerun": buka-tutup expander murni di browser (0 loading/request),
