@@ -772,17 +772,18 @@ if search_submitted or auto_triggered:
                     f"Berhasil memuat {format_ribuan(len(df_result))} formasi!",
                     icon=":material/check_circle:",
                 )
-                # Otomatis tutup sidebar setelah pencarian berhasil agar area tabel langsung lega
+                # Otomatis tutup sidebar setelah pencarian berhasil (termasuk dari Pintasan 1-Klik)
+                t_ver = st.session_state["table_version"]
                 st.html(
-                    """
-                    <script>
-                    setTimeout(() => {
+                    f"""
+                    <script data-run="{t_ver}">
+                    setTimeout(() => {{
                         const sb = document.querySelector('section[data-testid="stSidebar"]');
-                        if (sb && sb.getAttribute('data-collapsed') === 'false') {
+                        if (sb && sb.getAttribute('data-collapsed') !== 'true') {{
                             const btn = document.querySelector('[data-testid="stSidebarCollapseButton"] button');
                             if (btn) btn.click();
-                        }
-                    }, 120);
+                        }}
+                    }}, 180);
                     </script>
                     """,
                     unsafe_allow_javascript=True,
