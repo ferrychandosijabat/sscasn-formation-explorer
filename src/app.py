@@ -420,7 +420,7 @@ with st.sidebar:
         value="",
         placeholder="Contoh: S-1 FISIKA, S-1 ANTROPOLOGI SOSIAL",
         key="input_pendidikan_v2",
-        on_change=_clear_pendidikan_candidates,
+        on_change="ignore",
         help=(
             "Ketik nama jurusan/kualifikasi pendidikan (misal: S-1 FISIKA, S-1 ANTROPOLOGI SOSIAL, "
             "D-III KEPERAWATAN), kosongkan untuk menampilkan semua jurusan, atau isi kode referensi BKN."
@@ -437,6 +437,7 @@ with st.sidebar:
 
     if check_ref_clicked:
         if not pendidikan_input.strip():
+            st.session_state["pendidikan_candidates"] = []
             st.info(
                 "Ketik kata kunci jurusan terlebih dahulu (misal `FISIKA` atau `ANTROPOLOGI`), lalu klik **Cek kode**.",
                 title="Input masih kosong",
@@ -450,6 +451,7 @@ with st.sidebar:
                     spf_url=st.session_state.get("input_spf_url_2026", DEFAULT_SPF_URL),
                 )
                 st.session_state["pendidikan_candidates"] = matches
+                st.session_state["last_checked_pendidikan"] = pendidikan_input
                 if matches:
                     st.toast(f"Ditemukan {len(matches)} jurusan yang cocok.", icon=":material/check_circle:")
                 else:
@@ -457,6 +459,13 @@ with st.sidebar:
                         "Coba gunakan kata kunci yang lebih umum (misal `FISIKA` atau `ANTROPOLOGI`).",
                         title="Jurusan tidak ditemukan",
                     )
+
+    if (
+        not check_ref_clicked
+        and st.session_state.get("last_checked_pendidikan") is not None
+        and pendidikan_input != st.session_state.get("last_checked_pendidikan")
+    ):
+        st.session_state["pendidikan_candidates"] = []
 
     selected_candidate_code = ""
     if st.session_state["pendidikan_candidates"]:
@@ -468,6 +477,7 @@ with st.sidebar:
             "Pilih referensi pendidikan resmi",
             options=candidate_options,
             key="select_pendidikan_candidate",
+            on_change="ignore",
             help="Pilih nama jurusan persis dari daftar referensi resmi BKN.",
         )
 
@@ -479,24 +489,28 @@ with st.sidebar:
         options=list(JENIS_PENGADAAN_OPTIONS.keys()),
         index=0,
         key="select_jenis_pengadaan",
+        on_change="ignore",
     )
     jenis_formasi = st.selectbox(
         "Jenis formasi",
         options=list(JENIS_FORMASI_OPTIONS.keys()),
         index=0,
         key="select_jenis_formasi",
+        on_change="ignore",
     )
     instansi_input = st.text_input(
         "Nama instansi",
         value="",
         placeholder="Contoh: Kementerian Keuangan, BRIN, DKI Jakarta",
         key="input_instansi",
+        on_change="ignore",
     )
     jabatan_input = st.text_input(
         "Nama jabatan",
         value="",
         placeholder="Contoh: Pranata Komputer, Peneliti, Auditor",
         key="input_jabatan",
+        on_change="ignore",
     )
 
     search_submitted = st.button(
