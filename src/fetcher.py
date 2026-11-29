@@ -13,66 +13,67 @@ import random
 import re
 import sys
 import time
-from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 
 import pandas as pd
 import requests
 
-try:
-    from src.config import (
-        API_CACHE_TTL_SECONDS,
-        COLUMN_MAPPING,
-        COMMON_PENDIDIKAN_PRESETS,
-        DEFAULT_HEADERS,
-        DEFAULT_PAGE_SIZE,
-        DEFAULT_REF_PENDIDIKAN_URL,
-        DEFAULT_SPF_URL,
-        DISPLAY_COLUMNS,
-        JENIS_FORMASI_OPTIONS,
-        JENIS_PENGADAAN_OPTIONS,
-        MAX_DELAY_SECONDS,
-        MAX_RETRIES,
-        MIN_DELAY_SECONDS,
-        PORTAL_BASE_URL,
-        REQUEST_TIMEOUT_SECONDS,
-        TINGKAT_PENDIDIKAN_MAP,
-    )
-except ImportError:
-    from config import (  # type: ignore[no-redef]
-        API_CACHE_TTL_SECONDS,
-        COLUMN_MAPPING,
-        COMMON_PENDIDIKAN_PRESETS,
-        DEFAULT_HEADERS,
-        DEFAULT_PAGE_SIZE,
-        DEFAULT_REF_PENDIDIKAN_URL,
-        DEFAULT_SPF_URL,
-        DISPLAY_COLUMNS,
-        JENIS_FORMASI_OPTIONS,
-        JENIS_PENGADAAN_OPTIONS,
-        MAX_DELAY_SECONDS,
-        MAX_RETRIES,
-        MIN_DELAY_SECONDS,
-        PORTAL_BASE_URL,
-        REQUEST_TIMEOUT_SECONDS,
-        TINGKAT_PENDIDIKAN_MAP,
-    )
+_FETCHER_DIR = Path(__file__).resolve().parent
+if str(_FETCHER_DIR) not in sys.path:
+    sys.path.insert(0, str(_FETCHER_DIR))
+
+from config import (  # type: ignore[import-not-found]
+    API_CACHE_TTL_SECONDS,
+    COLUMN_MAPPING,
+    COMMON_PENDIDIKAN_PRESETS,
+    DEFAULT_HEADERS,
+    DEFAULT_PAGE_SIZE,
+    DEFAULT_REF_PENDIDIKAN_URL,
+    DEFAULT_SPF_URL,
+    DISPLAY_COLUMNS,
+    JENIS_FORMASI_OPTIONS,
+    JENIS_PENGADAAN_OPTIONS,
+    MAX_DELAY_SECONDS,
+    MAX_RETRIES,
+    MIN_DELAY_SECONDS,
+    PORTAL_BASE_URL,
+    REQUEST_TIMEOUT_SECONDS,
+    TINGKAT_PENDIDIKAN_MAP,
+)
 
 
 class SSCASNFetchError(Exception):
     """Exception khusus ketika penarikan data dari API SSCASN gagal."""
 
 
-@dataclass
 class PaginationProgress:
-    """Representasi status progres penarikan / paginasi data."""
+    """Representasi status progres penarikan / paginasi data (aman terhadap reload konkurensi Python 3.14)."""
 
-    current_page: int
-    total_pages: Optional[int]
-    fetched_records: int
-    total_records: Optional[int]
-    offset: int
-    message: str
+    __slots__ = (
+        "current_page",
+        "total_pages",
+        "fetched_records",
+        "total_records",
+        "offset",
+        "message",
+    )
+
+    def __init__(
+        self,
+        current_page: int,
+        total_pages: Optional[int],
+        fetched_records: int,
+        total_records: Optional[int],
+        offset: int,
+        message: str,
+    ) -> None:
+        self.current_page = current_page
+        self.total_pages = total_pages
+        self.fetched_records = fetched_records
+        self.total_records = total_records
+        self.offset = offset
+        self.message = message
 
 
 ProgressCallback = Callable[[PaginationProgress], None]

@@ -9,7 +9,9 @@ from __future__ import annotations
 import io
 import json
 import re
+import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 import openpyxl
@@ -18,8 +20,12 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+_EXPORTER_DIR = Path(__file__).resolve().parent
+if str(_EXPORTER_DIR) not in sys.path:
+    sys.path.insert(0, str(_EXPORTER_DIR))
+
 try:
-    from src.config import EXCEL_RICH_STYLE_MAX_ROWS
+    from config import EXCEL_RICH_STYLE_MAX_ROWS  # type: ignore[import-not-found]
 except ImportError:
     EXCEL_RICH_STYLE_MAX_ROWS = 20_000  # type: ignore[misc]
 

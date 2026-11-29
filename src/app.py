@@ -7,6 +7,7 @@ ke format CSV, Excel (.xlsx), dan JSON.
 
 from __future__ import annotations
 
+import importlib
 import json
 import math
 import re
@@ -19,35 +20,42 @@ from pandas.io.formats.style import Styler
 import streamlit as st
 from streamlit.typing import DataframeState
 
-# Pastikan direktori root proyek tersedia di sys.path saat dijalankan via `streamlit run src/app.py`
+# Pastikan direktori modul `src/` berada di urutan pertama sys.path.
+# Catatan penting Streamlit Cloud: saat `src/app.py` menjadi main module, LocalSourcesWatcher
+# melacak modul sejajar sebagai `config`, `exporter`, dan `fetcher` (bukan `src.config`).
+# Mengimpor langsung sebagai modul sejajar + reload guard mencegah ImportError akibat cache lama saat git push.
 _THIS_DIR = Path(__file__).resolve().parent
-_PROJECT_ROOT = _THIS_DIR.parent
-if str(_PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(_PROJECT_ROOT))
+if str(_THIS_DIR) not in sys.path:
+    sys.path.insert(0, str(_THIS_DIR))
 
-from src.config import (  # noqa: E402
-    COMMON_PENDIDIKAN_PRESETS,
-    DEFAULT_REF_PENDIDIKAN_URL,
-    DEFAULT_SPF_URL,
-    DISPLAY_COLUMNS,
-    JENIS_FORMASI_OPTIONS,
-    JENIS_PENGADAAN_OPTIONS,
-    MAX_DELAY_SECONDS,
-    MIN_DELAY_SECONDS,
-    STYLER_MAX_ROWS,
-)
-from src.exporter import (  # noqa: E402
-    build_export_filename,
-    to_csv_bytes,
-    to_excel_bytes,
-    to_json_bytes,
-)
-from src.fetcher import (  # noqa: E402
-    PaginationProgress,
-    SSCASNFetchError,
-    fetch_formations_paginated,
-    search_pendidikan_references,
-)
+import config as _cfg_mod  # type: ignore[import-not-found]  # noqa: E402
+import exporter as _exp_mod  # type: ignore[import-not-found]  # noqa: E402
+import fetcher as _fch_mod  # type: ignore[import-not-found]  # noqa: E402
+
+if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.4":
+    _cfg_mod = importlib.reload(_cfg_mod)
+    _exp_mod = importlib.reload(_exp_mod)
+    _fch_mod = importlib.reload(_fch_mod)
+
+COMMON_PENDIDIKAN_PRESETS = _cfg_mod.COMMON_PENDIDIKAN_PRESETS
+DEFAULT_REF_PENDIDIKAN_URL = _cfg_mod.DEFAULT_REF_PENDIDIKAN_URL
+DEFAULT_SPF_URL = _cfg_mod.DEFAULT_SPF_URL
+DISPLAY_COLUMNS = _cfg_mod.DISPLAY_COLUMNS
+JENIS_FORMASI_OPTIONS = _cfg_mod.JENIS_FORMASI_OPTIONS
+JENIS_PENGADAAN_OPTIONS = _cfg_mod.JENIS_PENGADAAN_OPTIONS
+MAX_DELAY_SECONDS = _cfg_mod.MAX_DELAY_SECONDS
+MIN_DELAY_SECONDS = _cfg_mod.MIN_DELAY_SECONDS
+STYLER_MAX_ROWS = getattr(_cfg_mod, "STYLER_MAX_ROWS", 15_000)
+
+build_export_filename = _exp_mod.build_export_filename
+to_csv_bytes = _exp_mod.to_csv_bytes
+to_excel_bytes = _exp_mod.to_excel_bytes
+to_json_bytes = _exp_mod.to_json_bytes
+
+PaginationProgress = _fch_mod.PaginationProgress
+SSCASNFetchError = _fch_mod.SSCASNFetchError
+fetch_formations_paginated = _fch_mod.fetch_formations_paginated
+search_pendidikan_references = _fch_mod.search_pendidikan_references
 
 # ============================================================================
 # 1. KONFIGURASI HALAMAN STREAMLIT (NFR-1: Wide Layout & Light/Dark Compatible)
