@@ -32,7 +32,7 @@ import config as _cfg_mod  # type: ignore[import-not-found]  # noqa: E402
 import exporter as _exp_mod  # type: ignore[import-not-found]  # noqa: E402
 import fetcher as _fch_mod  # type: ignore[import-not-found]  # noqa: E402
 
-if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.5":
+if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.6":
     _cfg_mod = importlib.reload(_cfg_mod)
     _exp_mod = importlib.reload(_exp_mod)
     _fch_mod = importlib.reload(_fch_mod)
@@ -209,13 +209,10 @@ def render_formation_detail_card(row: pd.Series, item_number: int | None = None)
         )
         st.markdown(f":material/school: **Kualifikasi Pendidikan:** `{row.get('Kualifikasi Pendidikan', '-')}`")
 
-        portal_url = str(row.get("Link Portal") or "https://sscasn.bkn.go.id/daftar-formasi/").strip()
-        if not portal_url.startswith("http"):
-            portal_url = "https://sscasn.bkn.go.id/daftar-formasi/"
         with st.container(horizontal=True):
             st.link_button(
                 "Buka Portal Formasi SSCASN",
-                url=portal_url,
+                url="https://sscasn.bkn.go.id/daftar-formasi/",
                 icon=":material/open_in_new:",
             )
             st.link_button(
@@ -872,12 +869,6 @@ else:
             help="Daftar dokumen persyaratan. Klik dua kali pada sel atau buka panel detail di bawah tabel.",
         ),
         "ID Formasi": st.column_config.TextColumn("ID Formasi", width=130),
-        "Link Portal": st.column_config.LinkColumn(
-            "Portal",
-            display_text="Buka SSCASN",
-            width=120,
-            help="Klik 2x pada sel untuk membuka portal SSCASN (atau gunakan tombol 1-klik di panel detail di bawah tabel).",
-        ),
     }
     active_column_config = {
         col: cfg for col, cfg in full_column_config.items() if col in active_display_cols

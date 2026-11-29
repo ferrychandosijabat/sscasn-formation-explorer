@@ -681,12 +681,6 @@ def normalize_formations_dataframe(
         else:
             rentang_usia = "-"
 
-        detail_link = (
-            PORTAL_BASE_URL
-            if is_2026 or not formasi_id
-            else f"{spf_url.rstrip('/')}/{formasi_id}"
-        )
-
         persyaratan_formatted = sys.intern(_format_persyaratan_administrasi(rec, jenis_formasi_str))
         jobdesc_str = sys.intern(str(rec.get("jobdesc") or "-").strip())
 
@@ -713,7 +707,6 @@ def normalize_formations_dataframe(
             COLUMN_MAPPING["disable"]: sys.intern(ramah_disabilitas),
             COLUMN_MAPPING["jobdesc"]: jobdesc_str,
             COLUMN_MAPPING["persyaratan"]: persyaratan_formatted,
-            COLUMN_MAPPING["detail_url"]: sys.intern(detail_link),
         }
         normalized_rows.append(row)
 
