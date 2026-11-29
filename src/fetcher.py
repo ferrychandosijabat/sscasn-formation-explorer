@@ -12,9 +12,11 @@ import html
 import random
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
+from urllib.parse import urlparse
 
 import pandas as pd
 import requests
@@ -24,6 +26,7 @@ if str(_FETCHER_DIR) not in sys.path:
     sys.path.insert(0, str(_FETCHER_DIR))
 
 from config import (  # type: ignore[import-not-found]
+    ALLOWED_API_DOMAIN_SUFFIX,
     API_CACHE_TTL_SECONDS,
     COLUMN_MAPPING,
     COMMON_PENDIDIKAN_PRESETS,
@@ -32,6 +35,7 @@ from config import (  # type: ignore[import-not-found]
     DEFAULT_REF_PENDIDIKAN_URL,
     DEFAULT_SPF_URL,
     DISPLAY_COLUMNS,
+    FORCE_REFRESH_COOLDOWN_SECONDS,
     JENIS_FORMASI_OPTIONS,
     JENIS_PENGADAAN_OPTIONS,
     MAX_DELAY_SECONDS,
@@ -80,6 +84,31 @@ ProgressCallback = Callable[[PaginationProgress], None]
 
 # Cache hemat memori untuk endpoint bulk 2026: menyimpan (timestamp, DataFrame ternormalisasi, daftar unik jurusan)
 _BULK_DF_CACHE: Dict[str, Tuple[float, pd.DataFrame, List[str]]] = {}
+_CACHE_LOCK = threading.Lock()
+_LAST_FORCE_REFRESH_TS: float = 0.0
+
+
+def validate_bkn_api_url(url: str) -> str:
+    """
+    Memvalidasi bahwa URL endpoint hanya mengarah ke domain resmi BKN (`*.bkn.go.id`)
+    melalui protokol HTTPS untuk mencegah penyalahgunaan SSRF saat aplikasi dibuka ke publik.
+    """
+    cleaned = url.strip()
+    if not cleaned:
+        raise SSCASNFetchError("URL endpoint API tidak boleh kosong.")
+
+    parsed = urlparse(cleaned)
+    hostname = (parsed.hostname or "").lower()
+    if parsed.scheme.lower() != "https" or parsed.username or parsed.password:
+        raise SSCASNFetchError(
+            "URL endpoint tidak diizinkan demi keamanan: wajib menggunakan HTTPS ke domain resmi BKN (*.bkn.go.id)."
+        )
+    if not (hostname == "bkn.go.id" or hostname.endswith(ALLOWED_API_DOMAIN_SUFFIX)):
+        raise SSCASNFetchError(
+            f"Domain '{hostname or '-'}' tidak diizinkan. Demi keamanan publik, hanya domain resmi "
+            "*.bkn.go.id yang dapat diakses."
+        )
+    return cleaned
 
 
 def _build_session(custom_headers: Optional[Dict[str, str]] = None) -> requests.Session:
@@ -258,17 +287,28 @@ def _fetch_bulk_2026_dataframe(
     Menarik data formasi dari endpoint 2026 `https://api-rekrutmen.bkn.go.id/portal/api/spf`,
     langsung menormalisasi ke DataFrame hemat memori (dengan string interning), lalu membebaskan
     list dict JSON mentah (`gc.collect()`) agar hemat 60-75% RAM pada skala ratusan ribu formasi.
+    Dilengkapi validasi domain *.bkn.go.id dan cooldown paksa tarik ulang 2 menit untuk keamanan publik.
     Mengembalikan (df_all, unique_pendidikan_tokens, from_cache).
     """
+    global _LAST_FORCE_REFRESH_TS
+
+    validated_url = validate_bkn_api_url(spf_url)
     now = time.time()
-    cached = _BULK_DF_CACHE.get(spf_url)
-    if not force_refresh and cached is not None:
-        ts, df_cached, pend_tokens = cached
-        if now - ts < API_CACHE_TTL_SECONDS and not df_cached.empty:
-            return df_cached, pend_tokens, True
+
+    with _CACHE_LOCK:
+        cached = _BULK_DF_CACHE.get(validated_url)
+        if cached is not None:
+            ts, df_cached, pend_tokens = cached
+            cache_valid = (now - ts < API_CACHE_TTL_SECONDS) and (not df_cached.empty)
+            if cache_valid:
+                if not force_refresh:
+                    return df_cached, pend_tokens, True
+                # Terapkan jeda cooldown agar pengunjung publik tidak bisa melakukan spam refresh ke server BKN
+                if now - _LAST_FORCE_REFRESH_TS < FORCE_REFRESH_COOLDOWN_SECONDS:
+                    return df_cached, pend_tokens, True
 
     session = _build_session(custom_headers)
-    payload = _request_json_with_retry(session=session, url=spf_url, params=None)
+    payload = _request_json_with_retry(session=session, url=validated_url, params=None)
 
     if payload.get("error") is True:
         raise SSCASNFetchError(str(payload.get("message") or "Server BKN mengembalikan status error."))
@@ -279,7 +319,7 @@ def _fetch_bulk_2026_dataframe(
     else:
         records = [r for r in raw_data if isinstance(r, dict)]
 
-    df_normalized = normalize_formations_dataframe(raw_records=records, spf_url=spf_url)
+    df_normalized = normalize_formations_dataframe(raw_records=records, spf_url=validated_url)
 
     # Ekstrak satu kali seluruh token unik kualifikasi pendidikan untuk pencarian instan
     seen_tokens: set[str] = set()
@@ -299,7 +339,12 @@ def _fetch_bulk_2026_dataframe(
     del payload
     gc.collect()
 
-    _BULK_DF_CACHE[spf_url] = (now, df_normalized, sorted_tokens)
+    with _CACHE_LOCK:
+        now_after = time.time()
+        _BULK_DF_CACHE[validated_url] = (now_after, df_normalized, sorted_tokens)
+        if force_refresh:
+            _LAST_FORCE_REFRESH_TS = now_after
+
     return df_normalized, sorted_tokens, False
 
 
@@ -345,11 +390,16 @@ def search_pendidikan_references(
             pass
 
     # 2. Fallback ke endpoint referensi legacy & preset lokal
+    try:
+        validated_ref_url = validate_bkn_api_url(ref_url)
+    except SSCASNFetchError:
+        validated_ref_url = ""
+
     seen_codes: set[str] = set()
     session = _build_session(custom_headers)
     tingkat_candidates = _infer_tingkat_codes(upper_query)
 
-    network_failed = False
+    network_failed = not bool(validated_ref_url)
     for tingkat in tingkat_candidates[:2]:
         if network_failed:
             break
@@ -358,7 +408,7 @@ def search_pendidikan_references(
             {"tingkat": tingkat, "nama": "null", "limit": 3000},
         ):
             try:
-                resp = session.get(ref_url, params=params, timeout=timeout)
+                resp = session.get(validated_ref_url, params=params, timeout=timeout)
                 if resp.status_code != 200:
                     continue
                 payload = resp.json()
@@ -781,8 +831,10 @@ def fetch_formations_paginated(
         meta_demo["elapsed_seconds"] = round(time.time() - start_time, 2)
         return df_demo, meta_demo
 
+    validated_spf_url = validate_bkn_api_url(spf_url)
+
     # JALUR 1: Endpoint Live SSCASN BKN 2026 (`https://api-rekrutmen.bkn.go.id/portal/api/spf`)
-    if _is_bulk_rekrutmen_endpoint(spf_url) and not manual_kode_pend.strip() and not extra_params:
+    if _is_bulk_rekrutmen_endpoint(validated_spf_url) and not manual_kode_pend.strip() and not extra_params:
         if progress_callback:
             progress_callback(
                 PaginationProgress(
@@ -843,10 +895,11 @@ def fetch_formations_paginated(
         return df_filtered, metadata
 
     # JALUR 2: Endpoint Paginasi (`/portal/spf?kode_ref_pend=...&offset=...`)
+    validated_ref_url = validate_bkn_api_url(ref_pendidikan_url) if ref_pendidikan_url.strip() else DEFAULT_REF_PENDIDIKAN_URL
     kode_ref_pend, resolved_pendidikan_label = resolve_pendidikan_code(
         pendidikan_input=pendidikan_query,
         manual_kode_override=manual_kode_pend,
-        ref_url=ref_pendidikan_url,
+        ref_url=validated_ref_url,
         custom_headers=custom_headers,
     )
 
@@ -876,7 +929,7 @@ def fetch_formations_paginated(
         if extra_params:
             params.update(extra_params)
 
-        payload = _request_json_with_retry(session=session, url=spf_url, params=params)
+        payload = _request_json_with_retry(session=session, url=validated_spf_url, params=params)
         records, reported_total, reported_per_page = _extract_spf_records_and_total(payload)
 
         if reported_total is not None:
@@ -945,7 +998,7 @@ def fetch_formations_paginated(
     df_all = normalize_formations_dataframe(
         raw_records=all_records,
         fallback_pendidikan=resolved_pendidikan_label,
-        spf_url=spf_url,
+        spf_url=validated_spf_url,
     )
     df_filtered = apply_post_fetch_filters(
         df=df_all,

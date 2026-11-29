@@ -32,7 +32,7 @@ import config as _cfg_mod  # type: ignore[import-not-found]  # noqa: E402
 import exporter as _exp_mod  # type: ignore[import-not-found]  # noqa: E402
 import fetcher as _fch_mod  # type: ignore[import-not-found]  # noqa: E402
 
-if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.4":
+if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.5":
     _cfg_mod = importlib.reload(_cfg_mod)
     _exp_mod = importlib.reload(_exp_mod)
     _fch_mod = importlib.reload(_fch_mod)
@@ -473,12 +473,13 @@ with st.sidebar:
             "Paksa tarik ulang dari server BKN (abaikan cache 15 menit)",
             value=False,
             key="chk_force_refresh",
+            help="Dilindungi cooldown otomatis 2 menit agar server BKN tidak terbebani saat dipakai banyak pengguna.",
         )
         spf_url_input = st.text_input(
             "URL endpoint formasi (SPF)",
             value=DEFAULT_SPF_URL,
             key="input_spf_url_2026",
-            help="Endpoint JSON pencarian formasi aktif BKN 2026 (`https://api-rekrutmen.bkn.go.id/portal/api/spf`).",
+            help="Hanya menerima URL HTTPS resmi domain *.bkn.go.id untuk keamanan publik.",
         )
         ref_pend_url_input = st.text_input(
             "URL endpoint referensi pendidikan (opsional / legacy)",
