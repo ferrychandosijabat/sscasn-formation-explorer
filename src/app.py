@@ -96,6 +96,10 @@ st.html(
         border-radius: 0.5rem !important;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22) !important;
     }
+    div[data-testid="stSidebar"] hr {
+        margin-top: 0.35rem !important;
+        margin-bottom: 0.45rem !important;
+    }
     </style>
     """
 )
@@ -372,8 +376,8 @@ with st.sidebar:
         key="input_pendidikan_v2",
         on_change=_clear_pendidikan_candidates,
         help=(
-            "Ketik nama jurusan/kualifikasi pendidikan (misal 'S-1 FISIKA', 'S-1 ANTROPOLOGI SOSIAL', "
-            "'D-III KEPERAWATAN'), kosongkan untuk menampilkan semua jurusan, atau isi kode referensi BKN."
+            "Ketik nama jurusan/kualifikasi pendidikan (misal: S-1 FISIKA, S-1 ANTROPOLOGI SOSIAL, "
+            "D-III KEPERAWATAN), kosongkan untuk menampilkan semua jurusan, atau isi kode referensi BKN."
         ),
     )
 
@@ -384,7 +388,39 @@ with st.sidebar:
         key="btn_check_kode",
         help="Cari daftar nama kualifikasi pendidikan resmi dari data formasi BKN.",
     )
-    ref_result_slot = st.container()
+
+    if check_ref_clicked:
+        if not pendidikan_input.strip():
+            st.info(
+                "Ketik kata kunci jurusan terlebih dahulu (misal `FISIKA` atau `ANTROPOLOGI`), lalu klik **Cek kode**.",
+                title="Input masih kosong",
+            )
+        else:
+            with st.spinner("Mencari daftar jurusan dari data formasi BKN..."):
+                matches = search_pendidikan_references(
+                    query=pendidikan_input,
+                    ref_url=st.session_state.get("input_ref_url_2026", DEFAULT_REF_PENDIDIKAN_URL),
+                    spf_url=st.session_state.get("input_spf_url_2026", DEFAULT_SPF_URL),
+                )
+                st.session_state["pendidikan_candidates"] = matches
+                if not matches:
+                    st.warning(
+                        "Coba gunakan kata kunci yang lebih umum (misal `FISIKA` atau `ANTROPOLOGI`).",
+                        title="Jurusan tidak ditemukan",
+                    )
+
+    selected_candidate_code = ""
+    if st.session_state["pendidikan_candidates"]:
+        candidate_options = [
+            item["nama"] if item.get("kode") == "2026" else f"{item['nama']} [{item['kode']}]"
+            for item in st.session_state["pendidikan_candidates"]
+        ]
+        selected_candidate_code = st.selectbox(
+            "Pilih referensi pendidikan resmi",
+            options=candidate_options,
+            key="select_pendidikan_candidate",
+            help="Pilih nama jurusan persis dari daftar referensi resmi BKN.",
+        )
 
     st.divider()
     st.subheader(":material/filter_alt: Filter tambahan (opsional)")
@@ -480,40 +516,6 @@ with st.sidebar:
             placeholder='Contoh: {"instansi_id": "..."}',
             key="input_extra_params",
         )
-
-    selected_candidate_code = ""
-    with ref_result_slot:
-        if check_ref_clicked:
-            if not pendidikan_input.strip():
-                st.info(
-                    "Ketik kata kunci jurusan terlebih dahulu (misal `FISIKA` atau `ANTROPOLOGI`), lalu klik **Cek kode**.",
-                    title="Input masih kosong",
-                )
-            else:
-                with st.spinner("Mencari daftar jurusan dari data formasi BKN..."):
-                    matches = search_pendidikan_references(
-                        query=pendidikan_input,
-                        ref_url=ref_pend_url_input,
-                        spf_url=spf_url_input,
-                    )
-                    st.session_state["pendidikan_candidates"] = matches
-                    if not matches:
-                        st.warning(
-                            "Coba gunakan kata kunci yang lebih umum (misal `FISIKA` atau `ANTROPOLOGI`).",
-                            title="Jurusan tidak ditemukan",
-                        )
-
-        if st.session_state["pendidikan_candidates"]:
-            candidate_options = [
-                item["nama"] if item.get("kode") == "2026" else f"{item['nama']} [{item['kode']}]"
-                for item in st.session_state["pendidikan_candidates"]
-            ]
-            selected_candidate_code = st.selectbox(
-                "Pilih referensi pendidikan resmi",
-                options=candidate_options,
-                key="select_pendidikan_candidate",
-                help="Pilih nama jurusan persis dari daftar referensi resmi BKN.",
-            )
 
 
 # ============================================================================
