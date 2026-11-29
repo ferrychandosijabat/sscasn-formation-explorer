@@ -245,9 +245,9 @@ def render_formation_detail_card(row: pd.Series, item_number: int | None = None)
             f":violet-badge[{row.get('Jenis Formasi', '-')}]"
         )
         st.caption(
-            f":material/location_on: **Penempatan:** {row.get('Unit Penempatan', '-')} &nbsp;|&nbsp; "
-            f":material/groups: **Kuota:** {format_ribuan(row.get('Kuota Formasi', 0))} orang &nbsp;|&nbsp; "
-            f":material/payments: **Estimasi Gaji:** {gaji_str} &nbsp;|&nbsp; "
+            f":material/location_on: **Penempatan:** {row.get('Unit Penempatan', '-')}  \n"
+            f":material/groups: **Kuota:** {format_ribuan(row.get('Kuota Formasi', 0))} orang  \n"
+            f":material/payments: **Estimasi Gaji:** {gaji_str}  \n"
             f":material/schedule: **Usia:** {row.get('Rentang Usia', '-')}"
         )
         raw_pend = str(row.get("Kualifikasi Pendidikan", "-")).strip()
