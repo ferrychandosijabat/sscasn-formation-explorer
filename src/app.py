@@ -100,28 +100,39 @@ st.html(
         margin-top: 0.35rem !important;
         margin-bottom: 0.45rem !important;
     }
-    div[data-testid="stStatusWidget"] {
+    [data-testid="stStatusWidget"] {
         background-color: rgba(29, 78, 216, 0.16) !important;
         border: 1px solid rgba(59, 130, 246, 0.55) !important;
         border-radius: 999px !important;
         padding: 0.2rem 0.75rem !important;
         box-shadow: 0 2px 10px rgba(37, 99, 235, 0.25) !important;
     }
-    /* Kunci seluruh interaksi (select/unselect, filter, popover, dropdown, tombol) selama proses loading berlangsung */
-    div[data-testid="stElementContainer"][data-stale="true"] {
-        pointer-events: none !important;
-        user-select: none !important;
-    }
-    body:has(div[data-testid="stStatusWidget"]) section[data-testid="stMain"],
-    body:has(div[data-testid="stStatusWidget"]) div[data-testid="stSidebarUserContent"],
-    body:has(div[data-testid="stStatusWidget"]) div[data-testid="stPopoverBody"],
-    body:has(div[data-testid="stStatusWidget"]) div[data-baseweb="popover"],
-    body:has(div[data-testid="stStatusWidget"]) section[data-testid="stMain"] *,
-    body:has(div[data-testid="stStatusWidget"]) div[data-testid="stSidebarUserContent"] *,
-    body:has(div[data-testid="stStatusWidget"]) div[data-testid="stPopoverBody"] *,
-    body:has(div[data-testid="stStatusWidget"]) div[data-baseweb="popover"] * {
+    /* Kunci TOTAL seluruh interaksi (filter, atur kolom, expander, checkbox, popover)
+       sejak milidetik ke-0 rerun berjalan ([data-stale="true"] atau [data-testid="stStatusWidget"]) */
+    body:has([data-testid="stStatusWidget"]) section[data-testid="stMain"],
+    body:has([data-testid="stStatusWidget"]) div[data-testid="stSidebarUserContent"],
+    body:has([data-testid="stStatusWidget"]) div[data-testid="stPopoverBody"],
+    body:has([data-testid="stStatusWidget"]) div[data-baseweb="popover"],
+    body:has([data-stale="true"]) section[data-testid="stMain"],
+    body:has([data-stale="true"]) div[data-testid="stSidebarUserContent"],
+    body:has([data-stale="true"]) div[data-testid="stPopoverBody"],
+    body:has([data-stale="true"]) div[data-baseweb="popover"] {
         pointer-events: none !important;
         cursor: progress !important;
+        user-select: none !important;
+        opacity: 0.65 !important;
+    }
+    body:has([data-testid="stStatusWidget"]) section[data-testid="stMain"] *,
+    body:has([data-testid="stStatusWidget"]) div[data-testid="stSidebarUserContent"] *,
+    body:has([data-testid="stStatusWidget"]) div[data-testid="stPopoverBody"] *,
+    body:has([data-testid="stStatusWidget"]) div[data-baseweb="popover"] *,
+    body:has([data-stale="true"]) section[data-testid="stMain"] *,
+    body:has([data-stale="true"]) div[data-testid="stSidebarUserContent"] *,
+    body:has([data-stale="true"]) div[data-testid="stPopoverBody"] *,
+    body:has([data-stale="true"]) div[data-baseweb="popover"] * {
+        pointer-events: none !important;
+        cursor: progress !important;
+        user-select: none !important;
     }
     </style>
     """
