@@ -209,6 +209,22 @@ def render_formation_detail_card(row: pd.Series, item_number: int | None = None)
         )
         st.markdown(f":material/school: **Kualifikasi Pendidikan:** `{row.get('Kualifikasi Pendidikan', '-')}`")
 
+        portal_url = str(row.get("Link Portal") or "https://sscasn.bkn.go.id/daftar-formasi/").strip()
+        if not portal_url.startswith("http"):
+            portal_url = "https://sscasn.bkn.go.id/daftar-formasi/"
+        with st.container(horizontal=True):
+            st.link_button(
+                "Buka Portal Formasi SSCASN",
+                url=portal_url,
+                icon=":material/open_in_new:",
+            )
+            st.link_button(
+                "Daftar / Login SSCASN",
+                url="https://daftar-sscasn.bkn.go.id/login",
+                icon=":material/login:",
+                type="primary",
+            )
+
         desc_text = str(row.get("Deskripsi Pekerjaan", "-")).strip()
         st.markdown(":material/description: **DESKRIPSI PEKERJAAN**")
         if desc_text and desc_text != "-":
@@ -852,7 +868,8 @@ else:
         "Link Portal": st.column_config.LinkColumn(
             "Portal",
             display_text="Buka SSCASN",
-            width=110,
+            width=120,
+            help="Klik 2x pada sel untuk membuka portal SSCASN (atau gunakan tombol 1-klik di panel detail di bawah tabel).",
         ),
     }
     active_column_config = {
