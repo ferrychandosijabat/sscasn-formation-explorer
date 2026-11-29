@@ -162,20 +162,62 @@ DEFAULT_VISIBLE_TABLE_COLUMNS: List[str] = [
 ]
 
 
+QUICK_SEARCH_PRESETS: List[Tuple[str, str, str, str]] = [
+    ("S-1 FISIKA • CPNS • Umum", "S-1 FISIKA", "CPNS", "Umum"),
+    ("S-1 ANTROPOLOGI SOSIAL • CPNS • Umum", "S-1 ANTROPOLOGI SOSIAL", "CPNS", "Umum"),
+]
+
+
 # ============================================================================
 # 2. INISIALISASI SESSION STATE & FORMATTER ANGKA INDONESIA
 # ============================================================================
 def init_session_state() -> None:
-    """Inisialisasi variabel st.session_state agar bertahan selama sesi berlangsung."""
+    """Inisialisasi variabel st.session_state & baca parameter URL bookmark bila tersedia."""
     defaults: Dict[str, Any] = {
         "df_formations": None,
         "search_meta": {},
         "pendidikan_candidates": [],
         "table_version": 0,
+        "_qp_applied": False,
+        "_auto_trigger_search": False,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = val
+
+    # Terapkan parameter URL bookmark (?pend=...&pengadaan=...&formasi=...&auto=1) saat sesi baru / F5
+    if not st.session_state["_qp_applied"]:
+        st.session_state["_qp_applied"] = True
+        qp = st.query_params
+        qp_pend = str(qp.get("pend", "")).strip()
+        qp_pengadaan = str(qp.get("pengadaan", "")).strip()
+        qp_formasi = str(qp.get("formasi", "")).strip()
+        qp_instansi = str(qp.get("instansi", "")).strip()
+        qp_jabatan = str(qp.get("jabatan", "")).strip()
+        qp_auto = str(qp.get("auto", "")).strip() == "1"
+
+        if qp_pend:
+            st.session_state["select_pendidikan_v3"] = qp_pend
+        if qp_pengadaan in JENIS_PENGADAAN_OPTIONS:
+            st.session_state["select_jenis_pengadaan"] = qp_pengadaan
+        if qp_formasi in JENIS_FORMASI_OPTIONS:
+            st.session_state["select_jenis_formasi"] = qp_formasi
+        if qp_instansi:
+            st.session_state["input_instansi"] = qp_instansi
+        if qp_jabatan:
+            st.session_state["input_jabatan"] = qp_jabatan
+        if qp_auto:
+            st.session_state["_auto_trigger_search"] = True
+
+
+def _apply_quick_preset(pend: str, pengadaan: str, formasi: str) -> None:
+    """Callback 1-klik: mengisi seluruh filter dan langsung memicu pencarian."""
+    st.session_state["select_pendidikan_v3"] = pend
+    st.session_state["select_jenis_pengadaan"] = pengadaan
+    st.session_state["select_jenis_formasi"] = formasi
+    st.session_state["input_instansi"] = ""
+    st.session_state["input_jabatan"] = ""
+    st.session_state["_auto_trigger_search"] = True
 
 
 init_session_state()
@@ -436,6 +478,19 @@ def load_pendidikan_dropdown_options(spf_url: str, is_demo: bool) -> List[str]:
 # 4. SIDEBAR: PANEL KONTROL PENCARIAN DINAMIS (FR-1 & NFR-2)
 # ============================================================================
 with st.sidebar:
+    st.subheader(":material/bolt: Pintasan 1-klik")
+    for idx_q, (q_label, q_pend, q_pengadaan, q_formasi) in enumerate(QUICK_SEARCH_PRESETS):
+        st.button(
+            q_label,
+            icon=":material/rocket_launch:",
+            key=f"btn_quick_sidebar_{idx_q}",
+            width="stretch",
+            on_click=_apply_quick_preset,
+            args=(q_pend, q_pengadaan, q_formasi),
+            help=f"Klik 1x untuk langsung mencari {q_label}.",
+        )
+
+    st.divider()
     st.subheader(":material/travel_explore: Parameter pencarian")
     st.caption(
         "Pilih atau ketik kualifikasi pendidikan dan filter opsional, lalu klik **Cari & tarik data formasi**."
@@ -575,7 +630,8 @@ st.caption(
     "saring secara instan di sisi klien, centang formasi incaran (shortlist), dan unduh ke CSV, Excel (.xlsx), atau JSON."
 )
 
-if search_submitted:
+auto_triggered = bool(st.session_state.pop("_auto_trigger_search", False))
+if search_submitted or auto_triggered:
     parsed_extra_params: Dict[str, Any] = {}
     valid_json_params = True
     if extra_params_raw.strip():
@@ -650,6 +706,22 @@ if search_submitted:
                 st.session_state["search_meta"] = meta_result
                 st.session_state["table_version"] += 1
 
+                # Sinkronkan parameter ke URL agar tahan refresh (F5) & bisa di-bookmark 1-sentuh
+                if not meta_result.get("demo_mode"):
+                    new_qp: Dict[str, str] = {"auto": "1"}
+                    if effective_pendidikan_query.strip():
+                        new_qp["pend"] = effective_pendidikan_query.strip()
+                    if jenis_pengadaan != "Semua Pengadaan":
+                        new_qp["pengadaan"] = jenis_pengadaan
+                    if jenis_formasi != "Semua Jenis Formasi":
+                        new_qp["formasi"] = jenis_formasi
+                    if instansi_input.strip():
+                        new_qp["instansi"] = instansi_input.strip()
+                    if jabatan_input.strip():
+                        new_qp["jabatan"] = jabatan_input.strip()
+                    st.query_params.clear()
+                    st.query_params.update(new_qp)
+
                 mode_badge = " (mode simulasi)" if meta_result.get("demo_mode") else ""
                 status_box.update(
                     label=(
@@ -701,13 +773,23 @@ meta_info: Dict[str, Any] = st.session_state.get("search_meta", {})
 
 if df_master is None:
     st.info(
-        "Silakan isi **Kualifikasi pendidikan** di panel sebelah kiri "
-        "(contoh: `S-1 FISIKA` atau `S-1 ANTROPOLOGI SOSIAL`) lalu klik tombol **Cari & tarik data formasi**.\n\n"
-        "Apabila server BKN sedang tutup/maintenance, aktifkan **Gunakan mode simulasi (demo offline)** "
-        "pada **Pengaturan lanjutan & API** di sidebar untuk mencoba fitur tabel interaktif & ekspor.",
+        "Pilih **Kualifikasi pendidikan** di panel sebelah kiri lalu klik **Cari & tarik data formasi**, "
+        "atau gunakan **Pintasan 1-klik** di bawah ini.\n\n"
+        "Tips: Setelah melakukan pencarian, URL di browser otomatis tersimpan sehingga jika di-refresh (`F5`) "
+        "atau di-bookmark di HP, pencarian Anda langsung berjalan otomatis.",
         title="Belum ada data formasi dimuat",
         icon=":material/info:",
     )
+    with st.container(horizontal=True):
+        for idx_q, (q_label, q_pend, q_pengadaan, q_formasi) in enumerate(QUICK_SEARCH_PRESETS):
+            st.button(
+                q_label,
+                icon=":material/bolt:",
+                key=f"btn_quick_main_{idx_q}",
+                type="primary" if idx_q == 0 else "secondary",
+                on_click=_apply_quick_preset,
+                args=(q_pend, q_pengadaan, q_formasi),
+            )
 elif df_master.empty:
     st.warning(
         "Coba longgarkan filter *Nama instansi*, *Nama jabatan*, atau periksa kembali *Kualifikasi pendidikan*.",
