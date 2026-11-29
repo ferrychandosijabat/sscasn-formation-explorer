@@ -1,0 +1,1106 @@
+"""
+SSCASN Interactive Formation Explorer & Custom Exporter
+Antarmuka utama berbasis Streamlit untuk mencari, menyaring di sisi klien,
+memilih baris formasi (shortlist), dan mengekspor data formasi CASN/CPNS/PPPK
+ke format CSV, Excel (.xlsx), dan JSON.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import sys
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Tuple
+
+import pandas as pd
+from pandas.io.formats.style import Styler
+import streamlit as st
+from streamlit.typing import DataframeState
+
+# Pastikan direktori root proyek tersedia di sys.path saat dijalankan via `streamlit run src/app.py`
+_THIS_DIR = Path(__file__).resolve().parent
+_PROJECT_ROOT = _THIS_DIR.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+
+from src.config import (  # noqa: E402
+    COMMON_PENDIDIKAN_PRESETS,
+    DEFAULT_REF_PENDIDIKAN_URL,
+    DEFAULT_SPF_URL,
+    DISPLAY_COLUMNS,
+    JENIS_FORMASI_OPTIONS,
+    JENIS_PENGADAAN_OPTIONS,
+    MAX_DELAY_SECONDS,
+    MIN_DELAY_SECONDS,
+)
+from src.exporter import (  # noqa: E402
+    build_export_filename,
+    to_csv_bytes,
+    to_excel_bytes,
+    to_json_bytes,
+)
+from src.fetcher import (  # noqa: E402
+    PaginationProgress,
+    SSCASNFetchError,
+    fetch_formations_paginated,
+    search_pendidikan_references,
+)
+
+# ============================================================================
+# 1. KONFIGURASI HALAMAN STREAMLIT (NFR-1: Wide Layout & Light/Dark Compatible)
+# ============================================================================
+st.set_page_config(
+    page_title="SSCASN Interactive Formation Explorer",
+    page_icon=":material/account_balance:",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# Padding vertikal ekstra khusus untuk kartu KPI agar label penjelas lega & tidak menempel garis bawah
+st.html(
+    """
+    <style>
+    .st-key-kpi_card_1,
+    .st-key-kpi_card_2,
+    .st-key-kpi_card_3,
+    .st-key-kpi_card_4 {
+        padding: 1.05rem 1.25rem 1.15rem 1.25rem !important;
+        gap: 0.35rem !important;
+    }
+    </style>
+    """
+)
+
+# Kolom utama yang ditampilkan secara default agar tabel rapi tanpa horizontal scroll berlebihan
+DEFAULT_VISIBLE_TABLE_COLUMNS: List[str] = [
+    "Instansi",
+    "Jabatan",
+    "Unit Penempatan",
+    "Kualifikasi Pendidikan",
+    "Jenis Formasi",
+    "Kuota Formasi",
+    "Gaji Minimum (Rp)",
+    "Gaji Maksimum (Rp)",
+    "Deskripsi Pekerjaan",
+    "Persyaratan Administrasi",
+]
+
+
+# ============================================================================
+# 2. INISIALISASI SESSION STATE & FORMATTER ANGKA INDONESIA
+# ============================================================================
+def init_session_state() -> None:
+    """Inisialisasi variabel st.session_state agar bertahan selama sesi berlangsung."""
+    defaults: Dict[str, Any] = {
+        "df_formations": None,
+        "search_meta": {},
+        "pendidikan_candidates": [],
+        "table_version": 0,
+    }
+    for key, val in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = val
+
+
+init_session_state()
+
+
+def format_ribuan(value: Any) -> str:
+    """Memformat angka bulat dengan pemisah ribuan titik ala Indonesia (contoh: 2.386)."""
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return "0"
+    try:
+        return f"{int(value):,}".replace(",", ".")
+    except (ValueError, TypeError):
+        return str(value)
+
+
+def format_rupiah(value: Any) -> str:
+    """Memformat nominal gaji ke Rupiah bertitik ribuan (contoh: Rp 2.785.700), atau '-' bila 0."""
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return "-"
+    try:
+        num = int(value)
+    except (ValueError, TypeError):
+        return "-"
+    if num <= 0:
+        return "-"
+    return f"Rp {num:,}".replace(",", ".")
+
+
+def style_formations_for_grid(df_view: pd.DataFrame) -> Styler | pd.DataFrame:
+    """
+    Menerapkan pemformatan tampilan titik ribuan Indonesia (`Rp 2.785.700` & `1.250`)
+    pada sel tabel sambil tetap mempertahankan tipe numerik int64 untuk pengurutan kolom.
+    """
+    if df_view.empty:
+        return df_view
+
+    formatters: Dict[str, Callable[[Any], str]] = {}
+    if "Gaji Minimum (Rp)" in df_view.columns:
+        formatters["Gaji Minimum (Rp)"] = format_rupiah
+    if "Gaji Maksimum (Rp)" in df_view.columns:
+        formatters["Gaji Maksimum (Rp)"] = format_rupiah
+    if "Kuota Formasi" in df_view.columns:
+        formatters["Kuota Formasi"] = format_ribuan
+    if "Pelamar MS" in df_view.columns:
+        formatters["Pelamar MS"] = format_ribuan
+
+    if not formatters:
+        return df_view
+    return df_view.style.format(formatters)
+
+
+def render_formation_detail_card(row: pd.Series, item_number: int | None = None) -> None:
+    """
+    Merender kartu detail lengkap satu formasi (Deskripsi Pekerjaan & daftar bernomor
+    Persyaratan Administrasi lengkap dengan badge WAJIB seperti portal SSCASN).
+    """
+    prefix = f"{item_number}. " if item_number is not None else ""
+    gaji_str = (
+        f"{format_rupiah(row.get('Gaji Minimum (Rp)', 0))} – {format_rupiah(row.get('Gaji Maksimum (Rp)', 0))}"
+        if int(row.get("Gaji Maksimum (Rp)", 0) or 0) > 0
+        else "Belum dicantumkan instansi"
+    )
+    with st.container(border=True):
+        st.markdown(
+            f"#### {prefix}{row.get('Jabatan', '-')}  \n"
+            f"**{row.get('Instansi', '-')}** &nbsp; :blue-badge[{row.get('Jenis Pengadaan', '-')}] "
+            f":violet-badge[{row.get('Jenis Formasi', '-')}]"
+        )
+        st.caption(
+            f":material/location_on: **Penempatan:** {row.get('Unit Penempatan', '-')} &nbsp;|&nbsp; "
+            f":material/groups: **Kuota:** {format_ribuan(row.get('Kuota Formasi', 0))} orang &nbsp;|&nbsp; "
+            f":material/payments: **Estimasi Gaji:** {gaji_str} &nbsp;|&nbsp; "
+            f":material/schedule: **Usia:** {row.get('Rentang Usia', '-')}"
+        )
+        st.markdown(f":material/school: **Kualifikasi Pendidikan:** `{row.get('Kualifikasi Pendidikan', '-')}`")
+
+        desc_text = str(row.get("Deskripsi Pekerjaan", "-")).strip()
+        st.markdown(":material/description: **DESKRIPSI PEKERJAAN**")
+        if desc_text and desc_text != "-":
+            st.markdown(desc_text)
+        else:
+            st.caption("Belum ada rincian deskripsi pekerjaan dari instansi.")
+
+        raw_req = str(row.get("Persyaratan Administrasi", "-")).strip()
+        req_lines = [ln.strip() for ln in raw_req.splitlines() if ln.strip()] if raw_req and raw_req != "-" else []
+
+        st.markdown(
+            f":material/checklist: **PERSYARATAN ADMINISTRASI** &nbsp; "
+            f":blue-badge[{len(req_lines)} dokumen]"
+        )
+        if not req_lines:
+            st.caption("Belum ada rincian persyaratan administrasi pada data formasi ini.")
+        else:
+            for idx_line, line in enumerate(req_lines, start=1):
+                # Ekstrak nomor urut dan tag [WAJIB ...] bila tersedia
+                m = re.match(r"^(\d+)\.\s*(?:\[([^\]]+)\]\s*)?(.*)$", line)
+                if m:
+                    num_str = m.group(1)
+                    badge_tag = (m.group(2) or "").strip()
+                    doc_body = m.group(3).strip()
+                else:
+                    num_str = str(idx_line)
+                    badge_tag = ""
+                    doc_body = line
+
+                with st.container(border=True):
+                    if badge_tag:
+                        st.markdown(
+                            f":blue-badge[{num_str}] &nbsp; {doc_body}  \n"
+                            f":red-badge[:material/check_circle: {badge_tag}]"
+                        )
+                    else:
+                        st.markdown(f":blue-badge[{num_str}] &nbsp; {doc_body}")
+
+
+# ============================================================================
+# 3. FUNGSI PEMBANTU FILTER CLIENT-SIDE & CACHE EKSPOR
+# ============================================================================
+def filter_dataframe_client_side(
+    df: pd.DataFrame,
+    keyword_query: str,
+    selected_instansi: List[str],
+    salary_range_rp: Tuple[int, int],
+    max_dataset_salary: int,
+    include_unlisted_salary: bool,
+    only_disabilitas: bool,
+    sort_option: str,
+) -> pd.DataFrame:
+    """
+    Menyaring dan mengurutkan DataFrame di memori (client-side) secara instan
+    tanpa melakukan request ulang ke server BKN.
+    """
+    if df.empty:
+        return df.copy()
+
+    mask = pd.Series(True, index=df.index)
+
+    if keyword_query.strip():
+        tokens = [t for t in keyword_query.strip().lower().split() if t]
+        searchable_cols = [
+            col
+            for col in (
+                "Instansi",
+                "Jabatan",
+                "Unit Penempatan",
+                "Kualifikasi Pendidikan",
+                "Nama Seleksi",
+                "Jenis Pengadaan",
+                "Jenis Formasi",
+                "Deskripsi Pekerjaan",
+                "Persyaratan Administrasi",
+            )
+            if col in df.columns
+        ]
+        combined_text = (
+            df[searchable_cols]
+            .fillna("")
+            .astype(str)
+            .agg(" ".join, axis=1)
+            .str.lower()
+        )
+        for token in tokens:
+            mask &= combined_text.str.contains(token, regex=False, na=False)
+
+    if selected_instansi and "Instansi" in df.columns:
+        mask &= df["Instansi"].isin(selected_instansi)
+
+    # Filter rentang gaji interaktif (Gaji Min s.d. Gaji Maks)
+    sel_min, sel_max = salary_range_rp
+    is_range_active = max_dataset_salary > 0 and (sel_min > 0 or sel_max < max_dataset_salary)
+    if (is_range_active or not include_unlisted_salary) and {
+        "Gaji Minimum (Rp)",
+        "Gaji Maksimum (Rp)",
+    }.issubset(df.columns):
+        g_min = df["Gaji Minimum (Rp)"].fillna(0).astype(int)
+        g_max = df["Gaji Maksimum (Rp)"].fillna(0).astype(int)
+        eff_min = g_min.where(g_min > 0, g_max)
+        eff_max = g_max.where(g_max > 0, g_min)
+        has_salary = eff_max > 0
+
+        in_range = has_salary & (eff_max >= sel_min) & (eff_min <= sel_max)
+        if include_unlisted_salary:
+            mask &= in_range | (~has_salary)
+        else:
+            mask &= in_range
+
+    if only_disabilitas and "Ramah Disabilitas" in df.columns:
+        mask &= df["Ramah Disabilitas"].astype(str).str.upper().eq("YA")
+
+    filtered = df.loc[mask].copy()
+
+    sort_map: Dict[str, Tuple[str, bool] | None] = {
+        "Default (urutan API)": None,
+        "Gaji maksimum tertinggi": ("Gaji Maksimum (Rp)", False),
+        "Gaji minimum tertinggi": ("Gaji Minimum (Rp)", False),
+        "Kuota formasi terbanyak": ("Kuota Formasi", False),
+        "Nama instansi (A-Z)": ("Instansi", True),
+    }
+    sort_spec = sort_map.get(sort_option)
+    if sort_spec and sort_spec[0] in filtered.columns:
+        col_name, ascending = sort_spec
+        filtered = filtered.sort_values(by=col_name, ascending=ascending, kind="mergesort")
+
+    return filtered.reset_index(drop=True)
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def build_export_bundle(
+    df: pd.DataFrame,
+    sheet_name: str,
+    meta_json: str,
+) -> Tuple[bytes, bytes, bytes]:
+    """Menghasilkan paket bytes (CSV, Excel, JSON) dengan cache agar klik checkbox tetap instan."""
+    if df.empty:
+        return b"", b"", b""
+    meta_dict: Dict[str, Any] = json.loads(meta_json) if meta_json else {}
+    return (
+        to_csv_bytes(df),
+        to_excel_bytes(df, sheet_name=sheet_name, metadata=meta_dict),
+        to_json_bytes(df, include_metadata=meta_dict),
+    )
+
+
+def get_current_selected_indices(table_key: str, max_len: int) -> List[int]:
+    """Membaca baris yang dicentang pengguna dari widget state st.dataframe."""
+    widget_state = st.session_state.get(table_key, {})
+    if isinstance(widget_state, dict):
+        rows = widget_state.get("selection", {}).get("rows", [])
+        if isinstance(rows, list):
+            return [r for r in rows if isinstance(r, int) and 0 <= r < max_len]
+    return []
+
+
+def _clear_pendidikan_candidates() -> None:
+    """Reset daftar kandidat kode pendidikan saat pengguna mengetik ulang jurusan."""
+    st.session_state["pendidikan_candidates"] = []
+
+
+# ============================================================================
+# 4. SIDEBAR: PANEL KONTROL PENCARIAN DINAMIS (FR-1 & NFR-2)
+# ============================================================================
+with st.sidebar:
+    st.subheader(":material/travel_explore: Parameter pencarian")
+    st.caption(
+        "Masukkan kualifikasi pendidikan dan filter opsional, lalu klik **Cari & tarik data formasi**."
+    )
+
+    pendidikan_input = st.text_input(
+        "Kualifikasi pendidikan",
+        value="",
+        placeholder="Contoh: S-1 FISIKA, S-1 ILMU KOMPUTER",
+        key="input_pendidikan_v2",
+        on_change=_clear_pendidikan_candidates,
+        help=(
+            "Ketik nama jurusan/kualifikasi pendidikan (misal 'S-1 FISIKA', 'S-1 ILMU KOMPUTER', "
+            "'D-III KEPERAWATAN'), kosongkan untuk menampilkan semua jurusan, atau isi kode referensi BKN."
+        ),
+    )
+
+    col_ref_btn, col_preset_info = st.columns(2)
+    with col_ref_btn:
+        check_ref_clicked = st.button(
+            "Cek kode",
+            icon=":material/manage_search:",
+            width="stretch",
+            key="btn_check_kode",
+            help="Cari daftar nama kualifikasi pendidikan resmi dari data formasi BKN.",
+        )
+    with col_preset_info:
+        with st.popover("Contoh", icon=":material/help:", width="stretch"):
+            st.markdown("**Contoh format input pendidikan:**")
+            for sample_name, sample_code in list(COMMON_PENDIDIKAN_PRESETS.items())[:10]:
+                st.caption(f"• `{sample_name}` (`{sample_code}`)")
+
+    with st.expander(":material/tune: Pengaturan lanjutan & API", expanded=False):
+        demo_mode = st.toggle(
+            "Gunakan mode simulasi (demo offline)",
+            value=False,
+            key="toggle_demo_mode",
+            help=(
+                "Aktifkan untuk menguji seluruh fitur eksplorasi tabel, checkbox shortlist, "
+                "dan ekspor file menggunakan data simulasi CASN apabila portal BKN sedang tutup."
+            ),
+        )
+        force_refresh_api = st.checkbox(
+            "Paksa tarik ulang dari server BKN (abaikan cache 15 menit)",
+            value=False,
+            key="chk_force_refresh",
+        )
+        spf_url_input = st.text_input(
+            "URL endpoint formasi (SPF)",
+            value=DEFAULT_SPF_URL,
+            key="input_spf_url_2026",
+            help="Endpoint JSON pencarian formasi aktif BKN 2026 (`https://api-rekrutmen.bkn.go.id/portal/api/spf`).",
+        )
+        ref_pend_url_input = st.text_input(
+            "URL endpoint referensi pendidikan (opsional / legacy)",
+            value=DEFAULT_REF_PENDIDIKAN_URL,
+            key="input_ref_url_2026",
+        )
+        manual_kode_pend = st.text_input(
+            "Override kode pendidikan (kode_ref_pend legacy)",
+            value="",
+            placeholder="Kosongkan untuk endpoint 2026",
+            key="input_manual_kode",
+            help="Hanya digunakan untuk skema API paginasi tahun lama yang mewajibkan kode_ref_pend numerik.",
+        )
+        delay_range = st.slider(
+            "Jeda sopan antar-halaman (detik)",
+            min_value=0.3,
+            max_value=3.0,
+            value=(MIN_DELAY_SECONDS, MAX_DELAY_SECONDS),
+            step=0.1,
+            key="slider_delay",
+            help="Jeda acak antar halaman paginasi agar aman dari pemblokiran server.",
+        )
+        max_pages_limit = st.number_input(
+            "Batas maksimum halaman (0 = semua)",
+            min_value=0,
+            max_value=1000,
+            value=0,
+            step=5,
+            key="input_max_pages",
+            help="Biarkan 0 untuk menarik seluruh halaman sampai selesai.",
+        )
+        extra_params_raw = st.text_input(
+            "Parameter query tambahan (JSON)",
+            value="",
+            placeholder='Contoh: {"instansi_id": "..."}',
+            key="input_extra_params",
+        )
+
+    if check_ref_clicked:
+        if not pendidikan_input.strip():
+            st.info(
+                "Ketik kata kunci jurusan terlebih dahulu (misal `FISIKA` atau `KOMPUTER`), lalu klik **Cek kode**.",
+                title="Input masih kosong",
+            )
+        else:
+            with st.spinner("Mencari daftar jurusan dari data formasi BKN..."):
+                matches = search_pendidikan_references(
+                    query=pendidikan_input,
+                    ref_url=ref_pend_url_input,
+                    spf_url=spf_url_input,
+                )
+                st.session_state["pendidikan_candidates"] = matches
+                if not matches:
+                    st.warning(
+                        "Coba gunakan kata kunci yang lebih umum (misal `FISIKA` atau `KOMPUTER`).",
+                        title="Jurusan tidak ditemukan",
+                    )
+
+    selected_candidate_code = ""
+    if st.session_state["pendidikan_candidates"]:
+        candidate_options = [
+            item["nama"] if item.get("kode") == "2026" else f"{item['nama']} [{item['kode']}]"
+            for item in st.session_state["pendidikan_candidates"]
+        ]
+        selected_candidate_code = st.selectbox(
+            "Pilih referensi pendidikan resmi",
+            options=candidate_options,
+            key="select_pendidikan_candidate",
+            help="Pilih nama jurusan persis dari daftar referensi resmi BKN.",
+        )
+
+    st.divider()
+    st.subheader(":material/filter_alt: Filter tambahan (opsional)")
+
+    jenis_pengadaan = st.selectbox(
+        "Jenis pengadaan",
+        options=list(JENIS_PENGADAAN_OPTIONS.keys()),
+        index=0,
+        key="select_jenis_pengadaan",
+    )
+    jenis_formasi = st.selectbox(
+        "Jenis formasi",
+        options=list(JENIS_FORMASI_OPTIONS.keys()),
+        index=0,
+        key="select_jenis_formasi",
+    )
+    instansi_input = st.text_input(
+        "Nama instansi",
+        value="",
+        placeholder="Contoh: Kementerian Keuangan, BRIN, DKI Jakarta",
+        key="input_instansi",
+    )
+    jabatan_input = st.text_input(
+        "Nama jabatan",
+        value="",
+        placeholder="Contoh: Pranata Komputer, Peneliti, Auditor",
+        key="input_jabatan",
+    )
+
+    search_submitted = st.button(
+        "Cari & tarik data formasi",
+        icon=":material/search:",
+        type="primary",
+        width="stretch",
+        key="btn_search_formations",
+    )
+
+
+# ============================================================================
+# 5. HEADER UTAMA & EKSEKUSI PENARIKAN API DENGAN PROGRES REAL-TIME
+# ============================================================================
+st.title("SSCASN Interactive Formation Explorer")
+st.caption(
+    "Eksplorasi seluruh data formasi CASN / CPNS / PPPK lintas halaman dalam satu tabel interaktif, "
+    "saring secara instan di sisi klien, centang formasi incaran (shortlist), dan unduh ke CSV, Excel (.xlsx), atau JSON."
+)
+
+if search_submitted:
+    parsed_extra_params: Dict[str, Any] = {}
+    valid_json_params = True
+    if extra_params_raw.strip():
+        try:
+            loaded_json = json.loads(extra_params_raw.strip())
+            if isinstance(loaded_json, dict):
+                parsed_extra_params = loaded_json
+            else:
+                st.error(
+                    'Gunakan format objek JSON seperti `{"instansi_id": "..."}`.',
+                    title="Parameter tambahan tidak valid",
+                )
+                valid_json_params = False
+        except json.JSONDecodeError as exc:
+            st.error(
+                f"Detail kesalahan JSON: {exc}",
+                title="Format JSON tidak valid",
+            )
+            valid_json_params = False
+
+    if valid_json_params:
+        effective_pendidikan_query = selected_candidate_code or pendidikan_input
+
+        with st.status("Menarik data formasi dari portal SSCASN...", expanded=True) as status_box:
+            progress_bar = st.progress(0.0, text="Menyiapkan koneksi dan resolusi parameter...")
+            progress_log = st.empty()
+
+            def _update_ui_progress(prog: PaginationProgress) -> None:
+                progress_log.markdown(f":material/sync: **{prog.message}**")
+                if prog.total_records and prog.total_records > 0:
+                    ratio = min(prog.fetched_records / prog.total_records, 1.0)
+                    pct = int(ratio * 100)
+                    progress_bar.progress(
+                        ratio,
+                        text=(
+                            f"Progres: {pct}% "
+                            f"({format_ribuan(prog.fetched_records)} / {format_ribuan(prog.total_records)} formasi)"
+                        ),
+                    )
+                else:
+                    pseudo_ratio = min(0.15 + (prog.current_page * 0.08), 0.92)
+                    progress_bar.progress(
+                        pseudo_ratio,
+                        text=f"Halaman {prog.current_page} ({format_ribuan(prog.fetched_records)} formasi ditarik)",
+                    )
+
+            try:
+                df_result, meta_result = fetch_formations_paginated(
+                    pendidikan_query=effective_pendidikan_query,
+                    jenis_pengadaan=jenis_pengadaan,
+                    jenis_formasi=jenis_formasi,
+                    instansi_keyword=instansi_input,
+                    jabatan_keyword=jabatan_input,
+                    spf_url=spf_url_input,
+                    ref_pendidikan_url=ref_pend_url_input,
+                    manual_kode_pend=manual_kode_pend,
+                    min_delay=float(delay_range[0]),
+                    max_delay=float(delay_range[1]),
+                    max_pages=int(max_pages_limit),
+                    extra_params=parsed_extra_params,
+                    demo_mode=demo_mode,
+                    force_refresh=force_refresh_api,
+                    progress_callback=_update_ui_progress,
+                )
+
+                progress_bar.progress(1.0, text="Selesai! Seluruh data berhasil dimuat ke memori.")
+                st.session_state["df_formations"] = df_result
+                st.session_state["search_meta"] = meta_result
+                st.session_state["table_version"] += 1
+
+                mode_badge = " (mode simulasi)" if meta_result.get("demo_mode") else ""
+                status_box.update(
+                    label=(
+                        f"Berhasil memuat {format_ribuan(len(df_result))} formasi{mode_badge} "
+                        f"dari {meta_result.get('pages_fetched', 1)} halaman "
+                        f"dalam {meta_result.get('elapsed_seconds', 0)} detik"
+                    ),
+                    state="complete",
+                    expanded=False,
+                )
+            except SSCASNFetchError as fetch_err:
+                status_box.update(
+                    label="Gagal menarik data dari API SSCASN",
+                    state="error",
+                    expanded=True,
+                )
+                st.error(
+                    f"{fetch_err}\n\n"
+                    "Jika portal SSCASN BKN sedang di luar masa pembukaan formasi atau membatasi akses jaringan, "
+                    "aktifkan **Gunakan mode simulasi (demo offline)** pada menu **Pengaturan lanjutan & API** "
+                    "di sidebar untuk menguji seluruh fitur tabel interaktif dan ekspor.",
+                    title="Kendala koneksi / API SSCASN",
+                    icon=":material/error:",
+                )
+            except Exception as unexpected_err:  # pragma: no cover
+                status_box.update(
+                    label="Terjadi kesalahan tidak terduga",
+                    state="error",
+                    expanded=True,
+                )
+                st.error(
+                    f"Detail kesalahan: {unexpected_err}",
+                    title="Kesalahan sistem",
+                    icon=":material/error:",
+                )
+
+
+# ============================================================================
+# 6. AREA EKSPLORASI INTERAKTIF, KPI, TABEL CHECKBOX, & DUAL EXPORT
+# ============================================================================
+df_master: pd.DataFrame | None = st.session_state.get("df_formations")
+meta_info: Dict[str, Any] = st.session_state.get("search_meta", {})
+
+if df_master is None:
+    st.info(
+        "Silakan isi **Kualifikasi pendidikan** di panel sebelah kiri "
+        "(contoh: `S-1 ILMU KOMPUTER` atau `S-1 FISIKA`) lalu klik tombol **Cari & tarik data formasi**.\n\n"
+        "Apabila server BKN sedang tutup/maintenance, aktifkan **Gunakan mode simulasi (demo offline)** "
+        "pada **Pengaturan lanjutan & API** di sidebar untuk mencoba fitur tabel interaktif & ekspor.",
+        title="Belum ada data formasi dimuat",
+        icon=":material/info:",
+    )
+elif df_master.empty:
+    st.warning(
+        "Coba longgarkan filter *Nama instansi*, *Nama jabatan*, atau periksa kembali *Kualifikasi pendidikan*.",
+        title="Tidak ditemukan formasi yang cocok",
+        icon=":material/search_off:",
+    )
+else:
+    mode_badge_md = (
+        ":orange-badge[:material/science: Mode simulasi offline]"
+        if meta_info.get("demo_mode")
+        else ":green-badge[:material/cloud_done: Live API SSCASN BKN]"
+    )
+    st.markdown(
+        f"{mode_badge_md} &nbsp; **Kualifikasi:** `{meta_info.get('resolved_pendidikan', '-')}` "
+        f"&nbsp;|&nbsp; **Total ditarik:** `{format_ribuan(meta_info.get('raw_fetched_count', len(df_master)))}` baris "
+        f"({meta_info.get('pages_fetched', 1)} halaman, {meta_info.get('elapsed_seconds', 0)} detik)"
+    )
+
+    kpi_placeholder = st.container()
+
+    # ------------------------------------------------------------------------
+    # FR-3.2: Panel Filter Kata Kunci Lokal & Range Slider Gaji Interaktif
+    # ------------------------------------------------------------------------
+    with st.container(border=True):
+        st.markdown("**:material/bolt: Filter & pengurutan instan (client-side — tanpa reload API)**")
+        f_col1, f_col2, f_col3 = st.columns([2.2, 1.5, 1.3])
+        with f_col1:
+            client_keyword = st.text_input(
+                "Cari cepat lokasi, unit penempatan, jabatan, atau instansi",
+                value="",
+                placeholder="Ketik kata kunci (misal: Bandung, Direktorat Pajak, Pranata, Cumlaude)...",
+                key="client_keyword_search",
+            )
+        with f_col2:
+            available_instansi = sorted(df_master["Instansi"].dropna().unique().tolist())
+            selected_instansi_filter = st.multiselect(
+                "Saring instansi tertentu",
+                options=available_instansi,
+                default=[],
+                placeholder="Semua instansi hasil pencarian",
+                key="client_instansi_multiselect",
+            )
+        with f_col3:
+            sort_choice = st.selectbox(
+                "Urutkan berdasarkan",
+                options=[
+                    "Default (urutan API)",
+                    "Gaji maksimum tertinggi",
+                    "Gaji minimum tertinggi",
+                    "Kuota formasi terbanyak",
+                    "Nama instansi (A-Z)",
+                ],
+                index=0,
+                key="client_sort_choice",
+            )
+
+        # Hitung batas atas gaji dari dataset hasil pencarian untuk Range Slider
+        raw_max_salary = (
+            int(df_master["Gaji Maksimum (Rp)"].max())
+            if "Gaji Maksimum (Rp)" in df_master.columns and not df_master.empty
+            else 0
+        )
+        slider_step = 500_000
+        slider_upper_bound = (
+            int(math.ceil(raw_max_salary / slider_step) * slider_step)
+            if raw_max_salary > 0
+            else 25_000_000
+        )
+
+        s_col1, s_col2 = st.columns([2.7, 2.3], vertical_alignment="bottom")
+        with s_col1:
+            v_key = st.session_state["table_version"]
+            if raw_max_salary > 0:
+                salary_range_selected: Tuple[int, int] = st.slider(
+                    "Rentang ekspektasi gaji / take home pay (Rp)",
+                    min_value=0,
+                    max_value=slider_upper_bound,
+                    value=(0, slider_upper_bound),
+                    step=slider_step,
+                    key=f"client_salary_range_v{v_key}",
+                    help=(
+                        "Geser titik kiri (batas bawah) dan titik kanan (batas atas) untuk menyaring "
+                        "instansi yang rentang gajinya sesuai ekspektasi Anda."
+                    ),
+                )
+                st.caption(
+                    f":material/payments: Rentang aktif: **{format_rupiah(salary_range_selected[0]).replace('-', 'Rp 0')}** "
+                    f"s.d. **{format_rupiah(salary_range_selected[1])}**"
+                )
+            else:
+                salary_range_selected = (0, 0)
+                st.caption(
+                    ":material/info: Nominal estimasi gaji belum dicantumkan oleh instansi pada hasil pencarian ini."
+                )
+
+        with s_col2:
+            include_unlisted_salary = st.checkbox(
+                "Sertakan formasi yang belum mencantumkan nominal gaji",
+                value=True,
+                key="client_include_unlisted_salary",
+                disabled=(raw_max_salary == 0),
+            )
+            only_disabilitas_filter = st.checkbox(
+                "Hanya formasi ramah penyandang disabilitas",
+                value=False,
+                key="client_only_disabilitas",
+            )
+
+    df_filtered = filter_dataframe_client_side(
+        df=df_master,
+        keyword_query=client_keyword,
+        selected_instansi=selected_instansi_filter,
+        salary_range_rp=salary_range_selected,
+        max_dataset_salary=slider_upper_bound if raw_max_salary > 0 else 0,
+        include_unlisted_salary=include_unlisted_salary,
+        only_disabilitas=only_disabilitas_filter,
+        sort_option=sort_choice,
+    )
+
+    table_widget_key = f"formations_table_v{st.session_state['table_version']}"
+    pre_selected_rows = get_current_selected_indices(table_widget_key, len(df_filtered))
+
+    # ------------------------------------------------------------------------
+    # FR-3.3: Pengaturan Kolom & Tabel Interaktif Multi-Row Checkbox Selection
+    # ------------------------------------------------------------------------
+    hdr_col1, hdr_col2 = st.columns([3.2, 1.8], vertical_alignment="bottom")
+    with hdr_col1:
+        st.subheader(":material/table_view: Tabel eksplorasi formasi")
+        st.caption(
+            "Centang kotak di sisi kiri baris untuk *shortlist*. "
+            "Klik dua kali sel teks panjang (seperti *Deskripsi Pekerjaan*) untuk membaca isi penuhnya."
+        )
+
+    all_available_cols = [c for c in DISPLAY_COLUMNS if c in df_filtered.columns]
+    default_cols = [c for c in DEFAULT_VISIBLE_TABLE_COLUMNS if c in all_available_cols]
+
+    with hdr_col2:
+        with st.popover(":material/view_column: Atur tampilan kolom tabel", width="stretch"):
+            st.markdown("**Pilih kolom yang ingin ditampilkan di layar:**")
+            st.caption(
+                "Menyembunyikan kolom di layar mencegah *horizontal scrolling* berlebih. "
+                "Saat diekspor ke CSV/Excel/JSON, seluruh kolom tetap disertakan lengkap."
+            )
+            selected_visible_cols = st.multiselect(
+                "Kolom aktif",
+                options=all_available_cols,
+                default=default_cols,
+                key="multiselect_visible_columns_v2",
+                label_visibility="collapsed",
+            )
+
+    active_display_cols = (
+        [c for c in all_available_cols if c in selected_visible_cols]
+        if selected_visible_cols
+        else default_cols
+    )
+    df_table_view = df_filtered[active_display_cols]
+    styled_table_view = style_formations_for_grid(df_table_view)
+
+    full_column_config = {
+        "Instansi": st.column_config.TextColumn("Instansi", width=220, pinned=True),
+        "Jabatan": st.column_config.TextColumn("Jabatan", width=230),
+        "Unit Penempatan": st.column_config.TextColumn("Unit Penempatan / Lokasi", width=280),
+        "Kualifikasi Pendidikan": st.column_config.TextColumn("Kualifikasi Pendidikan", width=240),
+        "Nama Seleksi": st.column_config.TextColumn("Nama Seleksi", width=200),
+        "Jenis Pengadaan": st.column_config.TextColumn("Pengadaan", width="small"),
+        "Jenis Formasi": st.column_config.TextColumn("Jenis Formasi", width=130),
+        "Kuota Formasi": st.column_config.NumberColumn("Kuota", width=85),
+        "Gaji Minimum (Rp)": st.column_config.NumberColumn("Gaji Min (Rp)", width=145),
+        "Gaji Maksimum (Rp)": st.column_config.NumberColumn("Gaji Maks (Rp)", width=145),
+        "Rentang Usia": st.column_config.TextColumn("Usia", width=95),
+        "Ramah Disabilitas": st.column_config.TextColumn("Disabilitas", width=95),
+        "Deskripsi Pekerjaan": st.column_config.TextColumn(
+            "Deskripsi Pekerjaan",
+            width=320,
+            help="Klik dua kali pada sel untuk melihat pop-up teks lengkap.",
+        ),
+        "Persyaratan Administrasi": st.column_config.TextColumn(
+            "Persyaratan Administrasi",
+            width=340,
+            help="Daftar dokumen persyaratan. Klik dua kali pada sel atau buka panel detail di bawah tabel.",
+        ),
+        "ID Formasi": st.column_config.TextColumn("ID Formasi", width=130),
+        "Link Portal": st.column_config.LinkColumn(
+            "Portal",
+            display_text="Buka SSCASN",
+            width=110,
+        ),
+    }
+    active_column_config = {
+        col: cfg for col, cfg in full_column_config.items() if col in active_display_cols
+    }
+
+    selection_event: DataframeState = st.dataframe(
+        styled_table_view,
+        key=table_widget_key,
+        hide_index=True,
+        height=490,
+        on_select="rerun",
+        selection_mode="multi-row",
+        alt="Tabel interaktif daftar formasi SSCASN dengan pemilihan baris shortlist",
+        column_config=active_column_config,
+    )
+
+    selected_row_indices: List[int] = (
+        list(selection_event.selection.rows)
+        if selection_event and hasattr(selection_event, "selection")
+        else pre_selected_rows
+    )
+    df_selected = (
+        df_filtered.iloc[selected_row_indices].reset_index(drop=True)
+        if selected_row_indices
+        else df_filtered.iloc[0:0].copy()
+    )
+
+    # ------------------------------------------------------------------------
+    # FR-3.1: KPI Summary Cards (Rapi, lega, tanpa angka '0' yang bertumpuk)
+    # ------------------------------------------------------------------------
+    total_formations_shown = len(df_filtered)
+    total_quota_shown = (
+        int(df_filtered["Kuota Formasi"].sum())
+        if "Kuota Formasi" in df_filtered.columns and not df_filtered.empty
+        else 0
+    )
+    unique_agencies_shown = (
+        int(df_filtered["Instansi"].nunique())
+        if "Instansi" in df_filtered.columns and not df_filtered.empty
+        else 0
+    )
+    shortlisted_count = len(df_selected)
+    shortlisted_quota = (
+        int(df_selected["Kuota Formasi"].sum())
+        if "Kuota Formasi" in df_selected.columns and not df_selected.empty
+        else 0
+    )
+
+    with kpi_placeholder:
+        kpi1, kpi2, kpi3, kpi4 = st.columns(4)
+        with kpi1:
+            with st.container(border=True, height="stretch", key="kpi_card_1"):
+                st.metric(
+                    label="Total formasi ditampilkan",
+                    value=format_ribuan(total_formations_shown),
+                    icon=":material/list_alt:",
+                )
+                st.caption(
+                    f"Dari {format_ribuan(len(df_master))} hasil pencarian utama"
+                    if total_formations_shown != len(df_master)
+                    else "Seluruh hasil pencarian utama"
+                )
+        with kpi2:
+            with st.container(border=True, height="stretch", key="kpi_card_2"):
+                st.metric(
+                    label="Total kuota kebutuhan",
+                    value=format_ribuan(total_quota_shown),
+                    icon=":material/groups:",
+                )
+                st.caption("Total alokasi kursi yang dibuka")
+        with kpi3:
+            with st.container(border=True, height="stretch", key="kpi_card_3"):
+                st.metric(
+                    label="Instansi membuka lowongan",
+                    value=format_ribuan(unique_agencies_shown),
+                    icon=":material/account_balance:",
+                )
+                st.caption("Kementerian, lembaga, & pemda")
+        with kpi4:
+            with st.container(border=True, height="stretch", key="kpi_card_4"):
+                st.metric(
+                    label="Formasi terpilih (shortlist)",
+                    value=format_ribuan(shortlisted_count),
+                    icon=":material/bookmark_star:",
+                )
+                if shortlisted_count > 0:
+                    st.caption(
+                        f":green-badge[:material/check_circle: {format_ribuan(shortlisted_quota)} kuota pada baris terpilih]"
+                    )
+                else:
+                    st.caption("Centang baris tabel untuk memilih")
+
+    # Panel Inspeksi Cepat Detail Deskripsi & Persyaratan Administrasi
+    if not df_filtered.empty:
+        with st.expander(
+            ":material/fact_check: Lihat detail deskripsi pekerjaan & persyaratan administrasi per formasi",
+            expanded=False,
+        ):
+            max_inspect_options = min(len(df_filtered), 300)
+            if len(df_filtered) > max_inspect_options:
+                st.caption(
+                    f"Menampilkan {max_inspect_options} pilihan teratas. Gunakan kotak *Cari cepat* di atas "
+                    "untuk mempersempit daftar bila formasi yang dicari belum muncul di pilihan ini."
+                )
+            inspect_indices = list(range(max_inspect_options))
+            chosen_inspect_idx = st.selectbox(
+                "Pilih formasi untuk membaca rincian persyaratan dokumennya",
+                options=inspect_indices,
+                format_func=lambda i: (
+                    f"{i + 1}. {df_filtered.iloc[i].get('Jabatan', '-')} — "
+                    f"{df_filtered.iloc[i].get('Instansi', '-')} "
+                    f"({df_filtered.iloc[i].get('Unit Penempatan', '-')})"
+                ),
+                key=f"select_inspect_detail_v{st.session_state['table_version']}",
+            )
+            if chosen_inspect_idx is not None:
+                render_formation_detail_card(df_filtered.iloc[chosen_inspect_idx])
+
+    # Pratinjau Shortlist & Pembaca Deskripsi + Persyaratan Lengkap
+    if shortlisted_count > 0:
+        with st.expander(
+            f":material/bookmark_star: Pratinjau shortlist & persyaratan administrasi lengkap "
+            f"({format_ribuan(shortlisted_count)} formasi — total {format_ribuan(shortlisted_quota)} kuota)",
+            expanded=True,
+        ):
+            preview_cols = [
+                c
+                for c in (
+                    "Instansi",
+                    "Jabatan",
+                    "Unit Penempatan",
+                    "Jenis Formasi",
+                    "Kuota Formasi",
+                    "Gaji Minimum (Rp)",
+                    "Gaji Maksimum (Rp)",
+                )
+                if c in df_selected.columns
+            ]
+            st.dataframe(
+                style_formations_for_grid(df_selected[preview_cols]),
+                hide_index=True,
+                alt="Tabel pratinjau daftar formasi shortlist terpilih",
+            )
+
+            st.markdown("**Rincian deskripsi pekerjaan & persyaratan administrasi item terpilih:**")
+            for idx, row in df_selected.iterrows():
+                render_formation_detail_card(row, item_number=int(idx) + 1)
+
+    # ------------------------------------------------------------------------
+    # FR-4: Dual-Mode Export Engine (Semua Hasil Filter vs Baris Terpilih)
+    # ------------------------------------------------------------------------
+    st.divider()
+    st.subheader(":material/download: Panel unduh data (dual-mode exporter)")
+
+    pendidikan_slug = str(meta_info.get("resolved_pendidikan", "formasi"))
+    meta_serialized = json.dumps(meta_info, ensure_ascii=False, sort_keys=True)
+    exp_col_all, exp_col_sel = st.columns(2)
+
+    # Panel 1: Unduh Semua Hasil Filter (FR-4.1)
+    with exp_col_all:
+        with st.container(border=True, height="stretch"):
+            st.markdown(
+                f"**:material/inventory_2: Unduh semua hasil filter ({format_ribuan(total_formations_shown)} formasi)**"
+            )
+            st.caption(
+                "Mengekspor seluruh baris & seluruh kolom sesuai pencarian utama serta filter lokal."
+            )
+
+            has_filtered_rows = not df_filtered.empty
+            all_csv_data, all_xlsx_data, all_json_data = build_export_bundle(
+                df_filtered, "Semua Hasil Filter", meta_serialized
+            )
+
+            st.space("stretch")
+            b_all1, b_all2, b_all3 = st.columns(3)
+            with b_all1:
+                st.download_button(
+                    label="CSV (.csv)",
+                    icon=":material/csv:",
+                    data=all_csv_data,
+                    file_name=build_export_filename(
+                        "semua_hasil", "csv", pendidikan_slug, total_formations_shown
+                    ),
+                    mime="text/csv",
+                    disabled=not has_filtered_rows,
+                    width="stretch",
+                    key="dl_all_csv",
+                )
+            with b_all2:
+                st.download_button(
+                    label="Excel (.xlsx)",
+                    icon=":material/table:",
+                    data=all_xlsx_data,
+                    file_name=build_export_filename(
+                        "semua_hasil", "xlsx", pendidikan_slug, total_formations_shown
+                    ),
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    disabled=not has_filtered_rows,
+                    width="stretch",
+                    key="dl_all_xlsx",
+                )
+            with b_all3:
+                st.download_button(
+                    label="JSON (.json)",
+                    icon=":material/data_object:",
+                    data=all_json_data,
+                    file_name=build_export_filename(
+                        "semua_hasil", "json", pendidikan_slug, total_formations_shown
+                    ),
+                    mime="application/json",
+                    disabled=not has_filtered_rows,
+                    width="stretch",
+                    key="dl_all_json",
+                )
+
+    # Panel 2: Unduh Baris Terpilih / Shortlist (FR-4.2)
+    with exp_col_sel:
+        with st.container(border=True, height="stretch"):
+            has_selection = shortlisted_count > 0
+            if has_selection:
+                st.markdown(
+                    f"**:material/bookmark_added: Unduh {format_ribuan(shortlisted_count)} formasi terpilih (shortlist)**"
+                )
+                st.caption(
+                    f"Mengekspor khusus **{format_ribuan(shortlisted_count)} baris formasi** yang Anda centang pada tabel di atas."
+                )
+            else:
+                st.markdown("**:material/bookmark_border: Unduh formasi terpilih (shortlist)**")
+                st.caption(
+                    "Centang minimal **1 baris** menggunakan kotak di sisi kiri tabel untuk mengaktifkan unduhan *shortlist*."
+                )
+
+            sel_csv_data, sel_xlsx_data, sel_json_data = build_export_bundle(
+                df_selected, "Shortlist Pilihan", meta_serialized
+            )
+
+            st.space("stretch")
+            b_sel1, b_sel2, b_sel3 = st.columns(3)
+            with b_sel1:
+                st.download_button(
+                    label=f"CSV ({format_ribuan(shortlisted_count)})",
+                    icon=":material/csv:",
+                    data=sel_csv_data,
+                    file_name=build_export_filename(
+                        "shortlist_pilihan", "csv", pendidikan_slug, shortlisted_count
+                    ),
+                    mime="text/csv",
+                    disabled=not has_selection,
+                    width="stretch",
+                    type="primary" if has_selection else "secondary",
+                    key="dl_sel_csv",
+                )
+            with b_sel2:
+                st.download_button(
+                    label=f"Excel ({format_ribuan(shortlisted_count)})",
+                    icon=":material/table:",
+                    data=sel_xlsx_data,
+                    file_name=build_export_filename(
+                        "shortlist_pilihan", "xlsx", pendidikan_slug, shortlisted_count
+                    ),
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    disabled=not has_selection,
+                    width="stretch",
+                    type="primary" if has_selection else "secondary",
+                    key="dl_sel_xlsx",
+                )
+            with b_sel3:
+                st.download_button(
+                    label=f"JSON ({format_ribuan(shortlisted_count)})",
+                    icon=":material/data_object:",
+                    data=sel_json_data,
+                    file_name=build_export_filename(
+                        "shortlist_pilihan", "json", pendidikan_slug, shortlisted_count
+                    ),
+                    mime="application/json",
+                    disabled=not has_selection,
+                    width="stretch",
+                    type="primary" if has_selection else "secondary",
+                    key="dl_sel_json",
+                )
