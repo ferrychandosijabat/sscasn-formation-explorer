@@ -32,7 +32,7 @@ import config as _cfg_mod  # type: ignore[import-not-found]  # noqa: E402
 import exporter as _exp_mod  # type: ignore[import-not-found]  # noqa: E402
 import fetcher as _fch_mod  # type: ignore[import-not-found]  # noqa: E402
 
-if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.7":
+if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.8":
     _cfg_mod = importlib.reload(_cfg_mod)
     _exp_mod = importlib.reload(_exp_mod)
     _fch_mod = importlib.reload(_fch_mod)

@@ -172,11 +172,14 @@ def _split_jenjang_jurusan(text: str) -> Tuple[str, str]:
 
 def matches_pendidikan_2026(row_pendidikan: str, user_query: str) -> bool:
     """
-    Mencocokkan kualifikasi pendidikan dengan logika portal resmi SSCASN 2026 + pencarian fleksibel:
-    1. Cocok persis pada salah satu item di `nama_pendidikan`
-    2. Mendukung `SEMUA JURUSAN` pada jenjang yang sama (misal user cari `S-1 FISIKA`, maka
-       formasi bertuliskan `S-1 SEMUA JURUSAN` juga ikut cocok!)
-    3. Mendukung pencocokan kata kunci fleksibel (misal user mengetik `Fisika` tanpa `S-1`).
+    Mencocokkan kualifikasi pendidikan persis mengikuti logika portal resmi SSCASN 2026:
+    1. Jika jenjang + jurusan ditulis lengkap (misal `S-1 FISIKA`):
+       - Harus cocok PERSIS pada salah satu item di `nama_pendidikan` (`S-1 FISIKA`), ATAU
+       - `SEMUA JURUSAN` pada jenjang yang sama (`S-1 SEMUA JURUSAN`).
+       - Tidak mencocokkan jurusan lain yang kebetulan mengandung kata mirip
+         (misal `S-1 GEOFISIKA`, `S-1 TEKNIK FISIKA`, `S-1 PENDIDIKAN FISIKA` TIDAK ikut masuk).
+    2. Jika pengguna hanya mengetik kata kunci tanpa jenjang (misal `FISIKA`), barulah melakukan
+       pencarian kata kunci lintas jenjang.
     """
     clean_query = _normalize_space_upper(re.sub(r"\[\w+\]\s*$", "", user_query))
     if not clean_query or clean_query in ("SEMUA", "SEMUA KUALIFIKASI", "SEMUA KUALIFIKASI PENDIDIKAN"):
@@ -196,11 +199,8 @@ def matches_pendidikan_2026(row_pendidikan: str, user_query: str) -> bool:
 
         t_jenjang, t_jurusan = _split_jenjang_jurusan(norm_tok)
         if has_explicit_jenjang:
-            if t_jenjang == q_jenjang:
-                if t_jurusan == "SEMUA JURUSAN" or q_jurusan == "SEMUA JURUSAN":
-                    return True
-                if q_jurusan and q_jurusan in t_jurusan:
-                    return True
+            if t_jenjang == q_jenjang and (t_jurusan == "SEMUA JURUSAN" or q_jurusan == "SEMUA JURUSAN"):
+                return True
         else:
             if clean_query in norm_tok:
                 return True
