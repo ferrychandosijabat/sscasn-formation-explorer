@@ -272,17 +272,33 @@ def style_formations_for_grid(df_view: pd.DataFrame) -> Styler | pd.DataFrame:
     return df_view.style.format(formatters)
 
 
-def _render_expander_close_footer(label: str = "Tutup daftar ini") -> None:
+def _render_expander_close_footer(label: str = "Tutup Daftar Ini") -> None:
     """Tombol tutup expander di bagian bawah agar tidak perlu scroll ke atas lagi."""
     st.html(
         f"""
         <div style="display:flex;justify-content:flex-end;margin-top:0.5rem;">
-            <button type="button"
-                onclick="const d=this.closest('details');if(d){{d.open=false;const s=d.querySelector('summary');if(s)s.scrollIntoView({{behavior:'smooth',block:'nearest'}});}}"
+            <button type="button" class="sscasn-close-exp-btn"
                 style="background:var(--secondary-background-color);color:var(--text-color);border:1px solid rgba(148,163,184,0.4);border-radius:0.45rem;padding:0.35rem 0.85rem;font-size:0.82rem;font-weight:600;cursor:pointer;">
                 ▲ {label}
             </button>
         </div>
+        <script>
+        if (!window.__sscasnExpanderCloseBound) {{
+            window.__sscasnExpanderCloseBound = true;
+            document.addEventListener('click', function (e) {{
+                const btn = e.target && e.target.closest ? e.target.closest('.sscasn-close-exp-btn') : null;
+                if (!btn) return;
+                const det = btn.closest('details');
+                if (det && det.open) {{
+                    const sum = det.querySelector(':scope > summary');
+                    if (sum) {{
+                        sum.click();
+                        sum.scrollIntoView({{behavior: 'smooth', block: 'nearest'}});
+                    }}
+                }}
+            }});
+        }}
+        </script>
         """,
         unsafe_allow_javascript=True,
     )
