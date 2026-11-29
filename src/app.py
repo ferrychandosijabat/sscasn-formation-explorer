@@ -772,18 +772,28 @@ if search_submitted or auto_triggered:
                     f"Berhasil memuat {format_ribuan(len(df_result))} formasi!",
                     icon=":material/check_circle:",
                 )
-                # Otomatis tutup sidebar setelah pencarian berhasil (termasuk dari Pintasan 1-Klik)
+                # Otomatis tutup sidebar setelah pencarian berhasil HANYA pada tampilan mobile (<= 768px)
                 t_ver = st.session_state["table_version"]
                 st.html(
                     f"""
-                    <script data-run="{t_ver}">
-                    setTimeout(() => {{
-                        const sb = document.querySelector('section[data-testid="stSidebar"]');
-                        if (sb && sb.getAttribute('data-collapsed') !== 'true') {{
+                    <script>
+                    (() => {{
+                        const _runId = {t_ver};
+                        if (window.innerWidth > 768) return;
+                        setTimeout(() => {{
+                            const sb = document.querySelector('section[data-testid="stSidebar"]');
+                            if (!sb || sb.getAttribute('data-collapsed') === 'true') return;
                             const btn = document.querySelector('[data-testid="stSidebarCollapseButton"] button');
-                            if (btn) btn.click();
-                        }}
-                    }}, 180);
+                            if (btn) {{
+                                btn.click();
+                                return;
+                            }}
+                            const mainEl = document.querySelector('section[data-testid="stMain"]');
+                            if (mainEl) {{
+                                mainEl.dispatchEvent(new MouseEvent('mousedown', {{ bubbles: true }}));
+                            }}
+                        }}, 180);
+                    }})();
                     </script>
                     """,
                     unsafe_allow_javascript=True,
