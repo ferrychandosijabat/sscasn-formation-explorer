@@ -107,18 +107,19 @@ st.html(
         padding: 0.2rem 0.75rem !important;
         box-shadow: 0 2px 10px rgba(37, 99, 235, 0.25) !important;
     }
-    /* Kunci seluruh interaksi (select/unselect, filter, tombol) selama proses loading berlangsung */
+    /* Kunci seluruh interaksi (select/unselect, filter, popover, dropdown, tombol) selama proses loading berlangsung */
     div[data-testid="stElementContainer"][data-stale="true"] {
         pointer-events: none !important;
         user-select: none !important;
     }
-    div[data-testid="stApp"]:has(div[data-testid="stStatusWidget"]) section[data-testid="stMain"],
-    div[data-testid="stApp"]:has(div[data-testid="stStatusWidget"]) div[data-testid="stSidebarUserContent"] {
-        pointer-events: none !important;
-        cursor: progress !important;
-    }
-    div[data-testid="stApp"]:has(div[data-testid="stStatusWidget"]) section[data-testid="stMain"] *,
-    div[data-testid="stApp"]:has(div[data-testid="stStatusWidget"]) div[data-testid="stSidebarUserContent"] * {
+    body:has(div[data-testid="stStatusWidget"]) section[data-testid="stMain"],
+    body:has(div[data-testid="stStatusWidget"]) div[data-testid="stSidebarUserContent"],
+    body:has(div[data-testid="stStatusWidget"]) div[data-testid="stPopoverBody"],
+    body:has(div[data-testid="stStatusWidget"]) div[data-baseweb="popover"],
+    body:has(div[data-testid="stStatusWidget"]) section[data-testid="stMain"] *,
+    body:has(div[data-testid="stStatusWidget"]) div[data-testid="stSidebarUserContent"] *,
+    body:has(div[data-testid="stStatusWidget"]) div[data-testid="stPopoverBody"] *,
+    body:has(div[data-testid="stStatusWidget"]) div[data-baseweb="popover"] * {
         pointer-events: none !important;
         cursor: progress !important;
     }
@@ -843,18 +844,20 @@ else:
                 help="Buka halaman daftar formasi resmi SSCASN BKN di tab baru (1x klik).",
             )
             with st.popover(":material/view_column: Atur kolom"):
-                st.markdown("**Pilih kolom yang ingin ditampilkan di layar:**")
-                st.caption(
-                    "Menyembunyikan kolom di layar mencegah *horizontal scrolling* berlebih. "
-                    "Saat diekspor ke CSV/Excel/JSON, seluruh kolom tetap disertakan lengkap."
-                )
-                selected_visible_cols = st.multiselect(
-                    "Kolom aktif",
-                    options=all_available_cols,
-                    default=default_cols,
-                    key="multiselect_visible_columns_v2",
-                    label_visibility="collapsed",
-                )
+                with st.form("column_picker_form", border=False):
+                    st.markdown("**Pilih kolom yang ingin ditampilkan di layar:**")
+                    st.caption(
+                        "Menyembunyikan kolom di layar mencegah *horizontal scrolling* berlebih. "
+                        "Saat diekspor ke CSV/Excel/JSON, seluruh kolom tetap disertakan lengkap."
+                    )
+                    selected_visible_cols = st.multiselect(
+                        "Kolom aktif",
+                        options=all_available_cols,
+                        default=default_cols,
+                        key="multiselect_visible_columns_v2",
+                        label_visibility="collapsed",
+                    )
+                    st.form_submit_button("Terapkan kolom", type="primary", width="stretch")
 
     active_display_cols = (
         [c for c in all_available_cols if c in selected_visible_cols]
@@ -995,17 +998,18 @@ else:
                 else:
                     st.caption("Centang baris tabel untuk memilih")
 
-    # Panel Inspeksi Cepat Detail Deskripsi & Persyaratan Administrasi (lazy-rendered hanya saat dibuka)
+    # Panel Inspeksi Cepat Detail Deskripsi & Persyaratan Administrasi
+    # Tanpa on_change="rerun": buka-tutup expander murni di browser (0 loading/request),
+    # dan pemilihan formasi berjalan di dalam @st.fragment agar tidak me-render ulang tabel utama.
     if not df_filtered.empty:
-        inspect_exp = st.expander(
-            ":material/fact_check: Lihat detail deskripsi pekerjaan & persyaratan administrasi per formasi",
-            expanded=False,
-            on_change="rerun",
-        )
-        if inspect_exp.open:
-            with inspect_exp:
-                max_inspect_options = min(len(df_filtered), 300)
-                if len(df_filtered) > max_inspect_options:
+        @st.fragment
+        def _render_detail_inspector_fragment(df_scope: pd.DataFrame, table_ver: int) -> None:
+            with st.expander(
+                ":material/fact_check: Lihat detail deskripsi pekerjaan & persyaratan administrasi per formasi",
+                expanded=False,
+            ):
+                max_inspect_options = min(len(df_scope), 300)
+                if len(df_scope) > max_inspect_options:
                     st.caption(
                         f"Menampilkan {max_inspect_options} pilihan teratas. Gunakan kotak *Cari cepat* di atas "
                         "untuk mempersempit daftar bila formasi yang dicari belum muncul di pilihan ini."
@@ -1015,14 +1019,16 @@ else:
                     "Pilih formasi untuk membaca rincian persyaratan dokumennya",
                     options=inspect_indices,
                     format_func=lambda i: (
-                        f"{i + 1}. {df_filtered.iloc[i].get('Jabatan', '-')} — "
-                        f"{df_filtered.iloc[i].get('Instansi', '-')} "
-                        f"({df_filtered.iloc[i].get('Unit Penempatan', '-')})"
+                        f"{i + 1}. {df_scope.iloc[i].get('Jabatan', '-')} — "
+                        f"{df_scope.iloc[i].get('Instansi', '-')} "
+                        f"({df_scope.iloc[i].get('Unit Penempatan', '-')})"
                     ),
-                    key=f"select_inspect_detail_v{st.session_state['table_version']}",
+                    key=f"select_inspect_detail_v{table_ver}",
                 )
                 if chosen_inspect_idx is not None:
-                    render_formation_detail_card(df_filtered.iloc[chosen_inspect_idx])
+                    render_formation_detail_card(df_scope.iloc[chosen_inspect_idx])
+
+        _render_detail_inspector_fragment(df_filtered, st.session_state["table_version"])
 
     # Pratinjau Shortlist & Pembaca Deskripsi + Persyaratan Lengkap
     if shortlisted_count > 0:
