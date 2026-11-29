@@ -67,7 +67,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Padding vertikal ekstra khusus untuk kartu KPI agar label penjelas lega & tidak menempel garis bawah
+# Padding kartu KPI & tombol tutup sidebar («) yang selalu menempel (sticky) saat di-scroll ke bawah
 st.html(
     """
     <style>
@@ -77,6 +77,24 @@ st.html(
     .st-key-kpi_card_4 {
         padding: 1.05rem 1.25rem 1.15rem 1.25rem !important;
         gap: 0.35rem !important;
+    }
+    div[data-testid="stSidebarHeader"] {
+        position: sticky !important;
+        top: 0.45rem !important;
+        z-index: 999 !important;
+        background: transparent !important;
+        pointer-events: none;
+    }
+    div[data-testid="stSidebarCollapseButton"] {
+        visibility: visible !important;
+        opacity: 1 !important;
+        pointer-events: auto;
+    }
+    div[data-testid="stSidebarCollapseButton"] button {
+        background-color: var(--secondary-background-color) !important;
+        border: 1px solid rgba(148, 163, 184, 0.35) !important;
+        border-radius: 0.5rem !important;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22) !important;
     }
     </style>
     """
