@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Dict, List
 
 # Versi skema modul internal untuk mencegah cache modul basi saat hot-reload di Streamlit Cloud
-MODULE_SCHEMA_VERSION: str = "2026.6"
+MODULE_SCHEMA_VERSION: str = "2026.7"
 
 # ============================================================================
 # 1. KONFIGURASI ENDPOINT API SSCASN BKN (LIVE 2026)
@@ -44,14 +44,15 @@ DEFAULT_HEADERS: Dict[str, str] = {
 DEFAULT_PAGE_SIZE: int = 10
 MIN_DELAY_SECONDS: float = 0.8
 MAX_DELAY_SECONDS: float = 1.5
-REQUEST_TIMEOUT_SECONDS: int = 30
+REQUEST_TIMEOUT_SECONDS: int = 25
+CONNECT_TIMEOUT_SECONDS: int = 8
 MAX_RETRIES: int = 3
 API_CACHE_TTL_SECONDS: int = 900  # 15 menit (sesuai TTL cache portal resmi SSCASN 2026)
 FORCE_REFRESH_COOLDOWN_SECONDS: int = 120  # Jeda minimal 2 menit antar paksa tarik ulang (anti-spam)
 ALLOWED_API_DOMAIN_SUFFIX: str = ".bkn.go.id"
 
 # Batas baris untuk mode tampilan kaya vs mode performa tinggi (ratusan ribu baris)
-STYLER_MAX_ROWS: int = 15_000
+STYLER_MAX_ROWS: int = 1_500
 EXCEL_RICH_STYLE_MAX_ROWS: int = 20_000
 
 # ============================================================================

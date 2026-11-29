@@ -30,6 +30,7 @@ from config import (  # type: ignore[import-not-found]
     API_CACHE_TTL_SECONDS,
     COLUMN_MAPPING,
     COMMON_PENDIDIKAN_PRESETS,
+    CONNECT_TIMEOUT_SECONDS,
     DEFAULT_HEADERS,
     DEFAULT_PAGE_SIZE,
     DEFAULT_REF_PENDIDIKAN_URL,
@@ -211,7 +212,7 @@ def _request_json_with_retry(
     session: requests.Session,
     url: str,
     params: Optional[Dict[str, Any]] = None,
-    timeout: int = REQUEST_TIMEOUT_SECONDS,
+    timeout: Tuple[int, int] | int = (CONNECT_TIMEOUT_SECONDS, REQUEST_TIMEOUT_SECONDS),
     max_retries: int = MAX_RETRIES,
 ) -> Dict[str, Any]:
     """Melakukan HTTP GET dengan header anti-bot dan retry otomatis."""
@@ -650,6 +651,7 @@ def normalize_formations_dataframe(
 
     normalized_rows: List[Dict[str, Any]] = []
     is_2026 = _is_bulk_rekrutmen_endpoint(spf_url)
+    req_cache: Dict[Tuple[Any, ...], str] = {}
 
     for rec in raw_records:
         formasi_id = str(rec.get("id") or rec.get("formasi_id") or "").strip()
@@ -681,7 +683,25 @@ def normalize_formations_dataframe(
         else:
             rentang_usia = "-"
 
-        persyaratan_formatted = sys.intern(_format_persyaratan_administrasi(rec, jenis_formasi_str))
+        raw_req_list = rec.get("persyaratan")
+        req_key = (
+            jenis_formasi_str,
+            rec.get("is_butuh_str"),
+            tuple(
+                (p.get("id"), p.get("mandatory"), p.get("jenis_formasi_nama"))
+                for p in raw_req_list
+                if isinstance(p, dict)
+            )
+            if isinstance(raw_req_list, list)
+            else None,
+        )
+        if req_key[2] is not None and req_key in req_cache:
+            persyaratan_formatted = req_cache[req_key]
+        else:
+            persyaratan_formatted = sys.intern(_format_persyaratan_administrasi(rec, jenis_formasi_str))
+            if req_key[2] is not None:
+                req_cache[req_key] = persyaratan_formatted
+
         jobdesc_str = sys.intern(str(rec.get("jobdesc") or "-").strip())
 
         row: Dict[str, Any] = {

@@ -32,7 +32,7 @@ import config as _cfg_mod  # type: ignore[import-not-found]  # noqa: E402
 import exporter as _exp_mod  # type: ignore[import-not-found]  # noqa: E402
 import fetcher as _fch_mod  # type: ignore[import-not-found]  # noqa: E402
 
-if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.6":
+if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.7":
     _cfg_mod = importlib.reload(_cfg_mod)
     _exp_mod = importlib.reload(_exp_mod)
     _fch_mod = importlib.reload(_fch_mod)
@@ -104,7 +104,8 @@ st.html(
     """
 )
 
-# Kolom utama yang ditampilkan secara default agar tabel rapi tanpa horizontal scroll berlebihan
+# Kolom utama yang ditampilkan secara default agar tabel ringan & bebas horizontal scroll berlebihan
+# (Persyaratan Administrasi tetap tersedia di menu "Atur kolom", panel detail kartu, & seluruh hasil ekspor)
 DEFAULT_VISIBLE_TABLE_COLUMNS: List[str] = [
     "Instansi",
     "Jabatan",
@@ -114,8 +115,6 @@ DEFAULT_VISIBLE_TABLE_COLUMNS: List[str] = [
     "Kuota Formasi",
     "Gaji Minimum (Rp)",
     "Gaji Maksimum (Rp)",
-    "Deskripsi Pekerjaan",
-    "Persyaratan Administrasi",
 ]
 
 
@@ -961,31 +960,34 @@ else:
                 else:
                     st.caption("Centang baris tabel untuk memilih")
 
-    # Panel Inspeksi Cepat Detail Deskripsi & Persyaratan Administrasi
+    # Panel Inspeksi Cepat Detail Deskripsi & Persyaratan Administrasi (lazy-rendered hanya saat dibuka)
     if not df_filtered.empty:
-        with st.expander(
+        inspect_exp = st.expander(
             ":material/fact_check: Lihat detail deskripsi pekerjaan & persyaratan administrasi per formasi",
             expanded=False,
-        ):
-            max_inspect_options = min(len(df_filtered), 300)
-            if len(df_filtered) > max_inspect_options:
-                st.caption(
-                    f"Menampilkan {max_inspect_options} pilihan teratas. Gunakan kotak *Cari cepat* di atas "
-                    "untuk mempersempit daftar bila formasi yang dicari belum muncul di pilihan ini."
+            on_change="rerun",
+        )
+        if inspect_exp.open:
+            with inspect_exp:
+                max_inspect_options = min(len(df_filtered), 300)
+                if len(df_filtered) > max_inspect_options:
+                    st.caption(
+                        f"Menampilkan {max_inspect_options} pilihan teratas. Gunakan kotak *Cari cepat* di atas "
+                        "untuk mempersempit daftar bila formasi yang dicari belum muncul di pilihan ini."
+                    )
+                inspect_indices = list(range(max_inspect_options))
+                chosen_inspect_idx = st.selectbox(
+                    "Pilih formasi untuk membaca rincian persyaratan dokumennya",
+                    options=inspect_indices,
+                    format_func=lambda i: (
+                        f"{i + 1}. {df_filtered.iloc[i].get('Jabatan', '-')} — "
+                        f"{df_filtered.iloc[i].get('Instansi', '-')} "
+                        f"({df_filtered.iloc[i].get('Unit Penempatan', '-')})"
+                    ),
+                    key=f"select_inspect_detail_v{st.session_state['table_version']}",
                 )
-            inspect_indices = list(range(max_inspect_options))
-            chosen_inspect_idx = st.selectbox(
-                "Pilih formasi untuk membaca rincian persyaratan dokumennya",
-                options=inspect_indices,
-                format_func=lambda i: (
-                    f"{i + 1}. {df_filtered.iloc[i].get('Jabatan', '-')} — "
-                    f"{df_filtered.iloc[i].get('Instansi', '-')} "
-                    f"({df_filtered.iloc[i].get('Unit Penempatan', '-')})"
-                ),
-                key=f"select_inspect_detail_v{st.session_state['table_version']}",
-            )
-            if chosen_inspect_idx is not None:
-                render_formation_detail_card(df_filtered.iloc[chosen_inspect_idx])
+                if chosen_inspect_idx is not None:
+                    render_formation_detail_card(df_filtered.iloc[chosen_inspect_idx])
 
     # Pratinjau Shortlist & Pembaca Deskripsi + Persyaratan Lengkap
     if shortlisted_count > 0:
