@@ -53,11 +53,13 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### 3. Jalankan Aplikasi Streamlit
-```powershell
-streamlit run src/app.py
-```
-Aplikasi akan terbuka secara otomatis di peramban pada alamat `http://localhost:8501`.
+### 3. Jalankan Aplikasi (Tanpa Terminal — Klik 2x di Windows)
+Cukup **klik 2x** berkas aplikasi **`SSCASN Explorer`** (`SSCASN Explorer.lnk` atau `SSCASN Explorer.bat`) di dalam folder proyek:
+- Server Streamlit otomatis menyala di latar belakang tanpa jendela terminal hitam (*CMD*).
+- Halaman `http://localhost:8501` otomatis terbuka di peramban utama Anda.
+- Tersedia jendela kontrol kecil dengan tombol **Pasang Shortcut Desktop** (untuk menaruh ikon aplikasi di layar Desktop Windows Anda) dan **Matikan Server & Keluar**.
+
+*(Alternatif melalui terminal: `streamlit run src/app.py`)*
 
 ---
 
