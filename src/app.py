@@ -100,6 +100,13 @@ st.html(
         margin-top: 0.35rem !important;
         margin-bottom: 0.45rem !important;
     }
+    div[data-testid="stStatusWidget"] {
+        background-color: rgba(29, 78, 216, 0.16) !important;
+        border: 1px solid rgba(59, 130, 246, 0.55) !important;
+        border-radius: 999px !important;
+        padding: 0.2rem 0.75rem !important;
+        box-shadow: 0 2px 10px rgba(37, 99, 235, 0.25) !important;
+    }
     </style>
     """
 )
@@ -408,6 +415,7 @@ with st.sidebar:
                 title="Input masih kosong",
             )
         else:
+            st.toast("Mencari daftar jurusan resmi BKN...", icon=":material/manage_search:")
             with st.spinner("Mencari daftar jurusan dari data formasi BKN..."):
                 matches = search_pendidikan_references(
                     query=pendidikan_input,
@@ -415,7 +423,9 @@ with st.sidebar:
                     spf_url=st.session_state.get("input_spf_url_2026", DEFAULT_SPF_URL),
                 )
                 st.session_state["pendidikan_candidates"] = matches
-                if not matches:
+                if matches:
+                    st.toast(f"Ditemukan {len(matches)} jurusan yang cocok.", icon=":material/check_circle:")
+                else:
                     st.warning(
                         "Coba gunakan kata kunci yang lebih umum (misal `FISIKA` atau `ANTROPOLOGI`).",
                         title="Jurusan tidak ditemukan",
@@ -563,8 +573,9 @@ if search_submitted:
 
     if valid_json_params:
         effective_pendidikan_query = selected_candidate_code or pendidikan_input
+        st.toast("Memulai penarikan data formasi SSCASN...", icon=":material/sync:")
 
-        with st.status("Menarik data formasi dari portal SSCASN...", expanded=True) as status_box:
+        with st.status("Sedang menarik data formasi dari portal SSCASN...", expanded=True) as status_box:
             progress_bar = st.progress(0.0, text="Menyiapkan koneksi dan resolusi parameter...")
             progress_log = st.empty()
 
@@ -587,6 +598,8 @@ if search_submitted:
                         text=f"Halaman {prog.current_page} ({format_ribuan(prog.fetched_records)} formasi ditarik)",
                     )
 
+            loading_skeleton_slot = st.skeleton(height=260)
+
             try:
                 df_result, meta_result = fetch_formations_paginated(
                     pendidikan_query=effective_pendidikan_query,
@@ -606,6 +619,7 @@ if search_submitted:
                     progress_callback=_update_ui_progress,
                 )
 
+                loading_skeleton_slot.empty()
                 progress_bar.progress(1.0, text="Selesai! Seluruh data berhasil dimuat ke memori.")
                 st.session_state["df_formations"] = df_result
                 st.session_state["search_meta"] = meta_result
@@ -621,7 +635,12 @@ if search_submitted:
                     state="complete",
                     expanded=False,
                 )
+                st.toast(
+                    f"Berhasil memuat {format_ribuan(len(df_result))} formasi!",
+                    icon=":material/check_circle:",
+                )
             except SSCASNFetchError as fetch_err:
+                loading_skeleton_slot.empty()
                 status_box.update(
                     label="Gagal menarik data dari API SSCASN",
                     state="error",
@@ -636,6 +655,7 @@ if search_submitted:
                     icon=":material/error:",
                 )
             except Exception as unexpected_err:  # pragma: no cover
+                loading_skeleton_slot.empty()
                 status_box.update(
                     label="Terjadi kesalahan tidak terduga",
                     state="error",
