@@ -349,6 +349,22 @@ def _fetch_bulk_2026_dataframe(
     return df_normalized, sorted_tokens, False
 
 
+def get_available_pendidikan_options(spf_url: str = DEFAULT_SPF_URL) -> List[str]:
+    """
+    Mengambil seluruh daftar unik kualifikasi pendidikan resmi dari data formasi BKN 2026
+    (mengisi cache bersama 15 menit sekaligus) dengan fallback aman ke kamus preset lokal
+    jika server sedang tidak terjangkau.
+    """
+    if _is_bulk_rekrutmen_endpoint(spf_url):
+        try:
+            _, pend_tokens, _ = _fetch_bulk_2026_dataframe(spf_url)
+            if pend_tokens:
+                return pend_tokens
+        except SSCASNFetchError:
+            pass
+    return sorted(COMMON_PENDIDIKAN_PRESETS.keys())
+
+
 def _infer_tingkat_codes(pendidikan_query: str) -> List[int]:
     normalized = pendidikan_query.strip().upper()
     for prefix, codes in TINGKAT_PENDIDIKAN_MAP.items():

@@ -32,7 +32,7 @@ import config as _cfg_mod  # type: ignore[import-not-found]  # noqa: E402
 import exporter as _exp_mod  # type: ignore[import-not-found]  # noqa: E402
 import fetcher as _fch_mod  # type: ignore[import-not-found]  # noqa: E402
 
-if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.8":
+if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.9":
     _cfg_mod = importlib.reload(_cfg_mod)
     _exp_mod = importlib.reload(_exp_mod)
     _fch_mod = importlib.reload(_fch_mod)
@@ -55,6 +55,7 @@ to_json_bytes = _exp_mod.to_json_bytes
 PaginationProgress = _fch_mod.PaginationProgress
 SSCASNFetchError = _fch_mod.SSCASNFetchError
 fetch_formations_paginated = _fch_mod.fetch_formations_paginated
+get_available_pendidikan_options = _fch_mod.get_available_pendidikan_options
 search_pendidikan_references = _fch_mod.search_pendidikan_references
 
 # ============================================================================
@@ -401,9 +402,12 @@ def get_current_selected_indices(table_key: str, max_len: int) -> List[int]:
     return []
 
 
-def _clear_pendidikan_candidates() -> None:
-    """Reset daftar kandidat kode pendidikan saat pengguna mengetik ulang jurusan."""
-    st.session_state["pendidikan_candidates"] = []
+@st.cache_data(ttl=900, show_spinner=False, max_entries=8)
+def load_pendidikan_dropdown_options(spf_url: str, is_demo: bool) -> List[str]:
+    """Memuat daftar jurusan resmi BKN 2026 untuk dropdown autocomplete tanpa klik tombol Cek kode."""
+    if is_demo:
+        return sorted(COMMON_PENDIDIKAN_PRESETS.keys())
+    return get_available_pendidikan_options(spf_url=spf_url)
 
 
 # ============================================================================
@@ -412,74 +416,32 @@ def _clear_pendidikan_candidates() -> None:
 with st.sidebar:
     st.subheader(":material/travel_explore: Parameter pencarian")
     st.caption(
-        "Masukkan kualifikasi pendidikan dan filter opsional, lalu klik **Cari & tarik data formasi**."
+        "Pilih atau ketik kualifikasi pendidikan dan filter opsional, lalu klik **Cari & tarik data formasi**."
     )
 
-    pendidikan_input = st.text_input(
+    active_spf_for_opts = st.session_state.get("input_spf_url_2026", DEFAULT_SPF_URL)
+    active_demo_for_opts = bool(st.session_state.get("toggle_demo_mode", False))
+    pendidikan_options = load_pendidikan_dropdown_options(
+        spf_url=active_spf_for_opts,
+        is_demo=active_demo_for_opts,
+    )
+
+    pendidikan_selected = st.selectbox(
         "Kualifikasi pendidikan",
-        value="",
-        placeholder="Contoh: S-1 FISIKA, S-1 ANTROPOLOGI SOSIAL",
-        key="input_pendidikan_v2",
+        options=pendidikan_options,
+        index=None,
+        placeholder="Ketik jurusan, misal: Fisika, Antropologi Sosial",
+        accept_new_options=True,
+        filter_mode="contains",
         on_change="ignore",
+        key="select_pendidikan_v3",
         help=(
-            "Ketik nama jurusan/kualifikasi pendidikan (misal: S-1 FISIKA, S-1 ANTROPOLOGI SOSIAL, "
-            "D-III KEPERAWATAN), kosongkan untuk menampilkan semua jurusan, atau isi kode referensi BKN."
+            "Ketik kata kunci jurusan (misal: Fisika) untuk langsung memunculkan seluruh pilihan resmi "
+            "di dropdown, kosongkan untuk semua jurusan, atau ketik bebas lalu tekan Enter."
         ),
     )
-
-    check_ref_clicked = st.button(
-        "Cek kode",
-        icon=":material/manage_search:",
-        width="stretch",
-        key="btn_check_kode",
-        help="Cari daftar nama kualifikasi pendidikan resmi dari data formasi BKN.",
-    )
-
-    if check_ref_clicked:
-        if not pendidikan_input.strip():
-            st.session_state["pendidikan_candidates"] = []
-            st.info(
-                "Ketik kata kunci jurusan terlebih dahulu (misal `FISIKA` atau `ANTROPOLOGI`), lalu klik **Cek kode**.",
-                title="Input masih kosong",
-            )
-        else:
-            st.toast("Mencari daftar jurusan resmi BKN...", icon=":material/manage_search:")
-            with st.spinner("Mencari daftar jurusan dari data formasi BKN..."):
-                matches = search_pendidikan_references(
-                    query=pendidikan_input,
-                    ref_url=st.session_state.get("input_ref_url_2026", DEFAULT_REF_PENDIDIKAN_URL),
-                    spf_url=st.session_state.get("input_spf_url_2026", DEFAULT_SPF_URL),
-                )
-                st.session_state["pendidikan_candidates"] = matches
-                st.session_state["last_checked_pendidikan"] = pendidikan_input
-                if matches:
-                    st.toast(f"Ditemukan {len(matches)} jurusan yang cocok.", icon=":material/check_circle:")
-                else:
-                    st.warning(
-                        "Coba gunakan kata kunci yang lebih umum (misal `FISIKA` atau `ANTROPOLOGI`).",
-                        title="Jurusan tidak ditemukan",
-                    )
-
-    if (
-        not check_ref_clicked
-        and st.session_state.get("last_checked_pendidikan") is not None
-        and pendidikan_input != st.session_state.get("last_checked_pendidikan")
-    ):
-        st.session_state["pendidikan_candidates"] = []
-
+    pendidikan_input = (pendidikan_selected or "").strip()
     selected_candidate_code = ""
-    if st.session_state["pendidikan_candidates"]:
-        candidate_options = [
-            item["nama"] if item.get("kode") == "2026" else f"{item['nama']} [{item['kode']}]"
-            for item in st.session_state["pendidikan_candidates"]
-        ]
-        selected_candidate_code = st.selectbox(
-            "Pilih referensi pendidikan resmi",
-            options=candidate_options,
-            key="select_pendidikan_candidate",
-            on_change="ignore",
-            help="Pilih nama jurusan persis dari daftar referensi resmi BKN.",
-        )
 
     st.divider()
     st.subheader(":material/filter_alt: Filter tambahan (opsional)")
