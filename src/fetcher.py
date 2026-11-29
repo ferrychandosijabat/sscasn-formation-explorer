@@ -85,6 +85,7 @@ ProgressCallback = Callable[[PaginationProgress], None]
 
 # Cache hemat memori untuk endpoint bulk 2026: menyimpan (timestamp, DataFrame ternormalisasi, daftar unik jurusan)
 _BULK_DF_CACHE: Dict[str, Tuple[float, pd.DataFrame, List[str]]] = {}
+_BULK_TEXT_OPTIONS_CACHE: Dict[str, Tuple[float, List[str], List[str]]] = {}
 _CACHE_LOCK = threading.Lock()
 _LAST_FORCE_REFRESH_TS: float = 0.0
 
@@ -335,6 +336,26 @@ def _fetch_bulk_2026_dataframe(
 
     sorted_tokens = sorted(seen_tokens)
 
+    sorted_instansi: List[str] = []
+    if "Instansi" in df_normalized.columns:
+        sorted_instansi = sorted(
+            {
+                str(v).strip()
+                for v in df_normalized["Instansi"].dropna().unique()
+                if str(v).strip() and str(v).strip() != "-"
+            }
+        )
+
+    sorted_jabatan: List[str] = []
+    if "Jabatan" in df_normalized.columns:
+        sorted_jabatan = sorted(
+            {
+                str(v).strip()
+                for v in df_normalized["Jabatan"].dropna().unique()
+                if str(v).strip() and str(v).strip() != "-"
+            }
+        )
+
     # Bebaskan memori ratusan ribu dict JSON mentah segera
     del records
     del payload
@@ -343,10 +364,48 @@ def _fetch_bulk_2026_dataframe(
     with _CACHE_LOCK:
         now_after = time.time()
         _BULK_DF_CACHE[validated_url] = (now_after, df_normalized, sorted_tokens)
+        _BULK_TEXT_OPTIONS_CACHE[validated_url] = (now_after, sorted_instansi, sorted_jabatan)
         if force_refresh:
             _LAST_FORCE_REFRESH_TS = now_after
 
     return df_normalized, sorted_tokens, False
+
+
+def get_available_instansi_jabatan_options(spf_url: str = DEFAULT_SPF_URL) -> Tuple[List[str], List[str]]:
+    """
+    Mengambil daftar unik Nama Instansi & Nama Jabatan dari cache data formasi BKN 2026
+    tanpa melakukan panggilan jaringan tambahan bila cache sudah tersedia.
+    """
+    if not _is_bulk_rekrutmen_endpoint(spf_url):
+        return [], []
+    try:
+        validated_url = validate_bkn_api_url(spf_url)
+    except SSCASNFetchError:
+        return [], []
+
+    now = time.time()
+    with _CACHE_LOCK:
+        cached_opts = _BULK_TEXT_OPTIONS_CACHE.get(validated_url)
+        if cached_opts is not None:
+            ts, inst_list, jab_list = cached_opts
+            if now - ts < API_CACHE_TTL_SECONDS:
+                return inst_list, jab_list
+
+    try:
+        df_all, _, _ = _fetch_bulk_2026_dataframe(spf_url)
+        with _CACHE_LOCK:
+            cached_opts = _BULK_TEXT_OPTIONS_CACHE.get(validated_url)
+            if cached_opts is not None:
+                return cached_opts[1], cached_opts[2]
+        inst_list = sorted(
+            {str(v).strip() for v in df_all["Instansi"].dropna().unique() if str(v).strip() and str(v).strip() != "-"}
+        ) if "Instansi" in df_all.columns else []
+        jab_list = sorted(
+            {str(v).strip() for v in df_all["Jabatan"].dropna().unique() if str(v).strip() and str(v).strip() != "-"}
+        ) if "Jabatan" in df_all.columns else []
+        return inst_list, jab_list
+    except SSCASNFetchError:
+        return [], []
 
 
 def get_available_pendidikan_options(spf_url: str = DEFAULT_SPF_URL) -> List[str]:

@@ -55,6 +55,7 @@ to_json_bytes = _exp_mod.to_json_bytes
 PaginationProgress = _fch_mod.PaginationProgress
 SSCASNFetchError = _fch_mod.SSCASNFetchError
 fetch_formations_paginated = _fch_mod.fetch_formations_paginated
+get_available_instansi_jabatan_options = _fch_mod.get_available_instansi_jabatan_options
 get_available_pendidikan_options = _fch_mod.get_available_pendidikan_options
 search_pendidikan_references = _fch_mod.search_pendidikan_references
 
@@ -79,6 +80,43 @@ st.html(
         padding: 1.05rem 1.25rem 1.15rem 1.25rem !important;
         gap: 0.35rem !important;
     }
+    .st-key-saved_kpi_1,
+    .st-key-saved_kpi_2,
+    .st-key-saved_kpi_3,
+    .st-key-saved_kpi_4 {
+        padding: 0.75rem 0.95rem 0.8rem 0.95rem !important;
+        gap: 0.2rem !important;
+    }
+    .st-key-main_nav_card {
+        background: rgba(15, 23, 42, 0.55) !important;
+        border: 1.5px solid rgba(148, 163, 184, 0.32) !important;
+        padding: 0.85rem 1rem 0.9rem 1rem !important;
+        gap: 0.55rem !important;
+    }
+    .st-key-btn_nav_explore button,
+    .st-key-btn_nav_saved button {
+        min-height: 3.4rem !important;
+        padding: 0.75rem 1.15rem !important;
+        border-radius: 0.75rem !important;
+        transition: all 0.18s ease !important;
+    }
+    .st-key-btn_nav_explore button p,
+    .st-key-btn_nav_saved button p {
+        font-size: 1.04rem !important;
+        font-weight: 700 !important;
+        letter-spacing: 0.01em !important;
+    }
+    .st-key-btn_sidebar_open_saved button {
+        background: linear-gradient(135deg, #9333ea 0%, #db2777 100%) !important;
+        border: 1.5px solid #f472b6 !important;
+        color: #ffffff !important;
+        min-height: 2.85rem !important;
+        font-weight: 700 !important;
+        box-shadow: 0 3px 12px rgba(219, 39, 119, 0.32) !important;
+    }
+    .st-key-btn_sidebar_open_saved button:hover {
+        filter: brightness(1.08) !important;
+    }
     @media (max-width: 640px) {
         .st-key-kpi_card_1,
         .st-key-kpi_card_2,
@@ -86,6 +124,31 @@ st.html(
         .st-key-kpi_card_4 {
             padding: 0.75rem 0.85rem 0.85rem 0.85rem !important;
             gap: 0.25rem !important;
+        }
+        .st-key-saved_kpi_1,
+        .st-key-saved_kpi_2,
+        .st-key-saved_kpi_3,
+        .st-key-saved_kpi_4 {
+            padding: 0.55rem 0.7rem 0.6rem 0.7rem !important;
+            gap: 0.15rem !important;
+        }
+        .st-key-saved_kpi_1 [data-testid="stMetricValue"],
+        .st-key-saved_kpi_2 [data-testid="stMetricValue"],
+        .st-key-saved_kpi_3 [data-testid="stMetricValue"],
+        .st-key-saved_kpi_4 [data-testid="stMetricValue"] {
+            font-size: 1.45rem !important;
+        }
+        .st-key-main_nav_card {
+            padding: 0.65rem 0.75rem 0.75rem 0.75rem !important;
+        }
+        .st-key-btn_nav_explore button,
+        .st-key-btn_nav_saved button {
+            min-height: 3.0rem !important;
+            padding: 0.6rem 0.75rem !important;
+        }
+        .st-key-btn_nav_explore button p,
+        .st-key-btn_nav_saved button p {
+            font-size: 0.93rem !important;
         }
     }
     div[data-testid="stSidebarHeader"] {
@@ -180,7 +243,11 @@ def init_session_state() -> None:
         "df_formations": None,
         "search_meta": {},
         "pendidikan_candidates": [],
+        "saved_formations": {},
+        "nav_main_menu": "explore",
         "table_version": 0,
+        "_collapse_sidebar_seq": 0,
+        "_last_collapsed_seq": 0,
         "_qp_applied": False,
         "_auto_trigger_search": False,
     }
@@ -218,9 +285,15 @@ def _apply_quick_preset(pend: str, pengadaan: str, formasi: str) -> None:
     st.session_state["select_pendidikan_v3"] = pend
     st.session_state["select_jenis_pengadaan"] = pengadaan
     st.session_state["select_jenis_formasi"] = formasi
-    st.session_state["input_instansi"] = ""
-    st.session_state["input_jabatan"] = ""
+    st.session_state["input_instansi"] = None
+    st.session_state["input_jabatan"] = None
     st.session_state["_auto_trigger_search"] = True
+
+
+def _open_saved_tab_callback() -> None:
+    """Berpindah langsung ke tab Formasi Tersimpan dan menutup sidebar di layar mobile."""
+    st.session_state["nav_main_menu"] = "saved"
+    st.session_state["_collapse_sidebar_seq"] = int(st.session_state.get("_collapse_sidebar_seq", 0)) + 1
 
 
 init_session_state()
@@ -304,7 +377,64 @@ def _render_expander_close_footer(label: str = "Tutup Daftar Ini") -> None:
     )
 
 
-def render_formation_detail_card(row: pd.Series, item_number: int | None = None) -> None:
+def _formation_row_key(row: pd.Series | Dict[str, Any]) -> str:
+    """Membuat kunci unik stabil untuk satu formasi agar dapat disimpan lintas pencarian."""
+    kode = str(row.get("Kode Formasi", "") or "").strip()
+    if kode and kode != "-":
+        return f"kode::{kode}"
+    parts = [
+        str(row.get("Instansi", "") or "").strip(),
+        str(row.get("Jabatan", "") or "").strip(),
+        str(row.get("Unit Penempatan", "") or "").strip(),
+        str(row.get("Jenis Formasi", "") or "").strip(),
+    ]
+    return "meta::" + "|".join(parts)
+
+
+def _row_to_saved_dict(row: pd.Series | Dict[str, Any]) -> Dict[str, Any]:
+    """Mengonversi baris DataFrame/Series menjadi dict Python murni yang aman diserialisasi ke JSON."""
+    raw = row.to_dict() if isinstance(row, pd.Series) else dict(row)
+    cleaned: Dict[str, Any] = {}
+    for k, v in raw.items():
+        if hasattr(v, "item"):
+            v = v.item()
+        elif isinstance(v, float) and math.isnan(v):
+            v = None
+        cleaned[str(k)] = v
+    return cleaned
+
+
+def _toggle_saved_formation(row_dict: Dict[str, Any]) -> bool:
+    """Menambah atau menghapus satu formasi dari daftar tersimpan. Mengembalikan True bila tersimpan."""
+    saved: Dict[str, Dict[str, Any]] = st.session_state.setdefault("saved_formations", {})
+    rkey = _formation_row_key(row_dict)
+    if rkey in saved:
+        del saved[rkey]
+        return False
+    saved[rkey] = row_dict
+    return True
+
+
+def _save_dataframe_rows(df_rows: pd.DataFrame) -> int:
+    """Menyimpan seluruh baris pada DataFrame ke daftar tersimpan; mengembalikan jumlah baru ditambahkan."""
+    if df_rows.empty:
+        return 0
+    saved: Dict[str, Dict[str, Any]] = st.session_state.setdefault("saved_formations", {})
+    added = 0
+    for _, r in df_rows.iterrows():
+        rkey = _formation_row_key(r)
+        if rkey not in saved:
+            saved[rkey] = _row_to_saved_dict(r)
+            added += 1
+    return added
+
+
+def render_formation_detail_card(
+    row: pd.Series,
+    item_number: int | None = None,
+    show_save_button: bool = True,
+    key_prefix: str = "detail",
+) -> None:
     """
     Merender kartu detail lengkap satu formasi (Deskripsi Pekerjaan & daftar bernomor
     Persyaratan Administrasi lengkap dengan badge WAJIB seperti portal SSCASN).
@@ -344,6 +474,39 @@ def render_formation_detail_card(row: pd.Series, item_number: int | None = None)
             st.markdown(f":material/school: **Kualifikasi Pendidikan:** `{raw_pend}`")
 
         with st.container(horizontal=True):
+            if show_save_button:
+                row_key = _formation_row_key(row)
+                saved_map: Dict[str, Dict[str, Any]] = st.session_state.get("saved_formations", {})
+                is_saved = row_key in saved_map
+                save_label = "Tersimpan (Hapus)" if is_saved else "Simpan Formasi"
+                save_icon = ":material/bookmark_added:" if is_saved else ":material/bookmark_add:"
+                save_btn_key = f"btn_save_{key_prefix}_{abs(hash(row_key)) % 10_000_000}_{item_number or 0}"
+                if st.button(
+                    save_label,
+                    icon=save_icon,
+                    type="primary" if not is_saved else "secondary",
+                    key=save_btn_key,
+                ):
+                    now_saved = _toggle_saved_formation(_row_to_saved_dict(row))
+                    st.toast(
+                        "Tersimpan! Buka tab 'Formasi Tersimpan' di bagian atas halaman."
+                        if now_saved
+                        else "Formasi dihapus dari daftar tersimpan.",
+                        icon=":material/bookmarks:",
+                    )
+                    st.rerun(scope="app")
+                if is_saved and key_prefix != "saved_tab":
+                    goto_btn_key = (
+                        f"btn_goto_saved_{key_prefix}_{abs(hash(row_key)) % 10_000_000}_{item_number or 0}"
+                    )
+                    if st.button(
+                        f"Buka Tab Tersimpan ({format_ribuan(len(saved_map))})",
+                        icon=":material/bookmarks:",
+                        type="primary",
+                        key=goto_btn_key,
+                    ):
+                        st.session_state["nav_main_menu"] = "saved"
+                        st.rerun(scope="app")
             st.link_button(
                 "Buka Portal Formasi SSCASN",
                 url="https://sscasn.bkn.go.id/daftar-formasi/",
@@ -393,6 +556,348 @@ def render_formation_detail_card(row: pd.Series, item_number: int | None = None)
                         )
                     else:
                         st.markdown(f":blue-badge[{num_str}] &nbsp; {doc_body}")
+
+
+def _render_saved_comparison_section(df_saved: pd.DataFrame) -> None:
+    """Merender perbandingan berdampingan (side-by-side) untuk 2 formasi yang sudah disimpan."""
+    with st.container(border=True):
+        st.markdown("**:material/compare_arrows: Bandingkan 2 Formasi Tersimpan (Side-by-Side)**")
+        if len(df_saved) < 2:
+            st.info(
+                "Simpan minimal **2 formasi** (dari pencarian yang sama maupun berbeda) untuk membandingkan "
+                "kuota, estimasi gaji, penempatan, cakupan jurusan, dan syarat dokumen secara berdampingan.",
+                title="Simpan Minimal 2 Formasi untuk Membandingkan",
+                icon=":material/compare_arrows:",
+            )
+            return
+
+        # Jaga agar indeks pilihan tetap aman bila ada item tersimpan yang baru dihapus
+        for state_key, fallback_idx in (("cmp_saved_idx_a", 0), ("cmp_saved_idx_b", min(1, len(df_saved) - 1))):
+            cur_val = st.session_state.get(state_key)
+            if cur_val is not None and (not isinstance(cur_val, int) or cur_val < 0 or cur_val >= len(df_saved)):
+                st.session_state[state_key] = fallback_idx
+
+        def _fmt_cmp_option(i: int) -> str:
+            return (
+                f"{i + 1}. {df_saved.iloc[i].get('Jabatan', '-')} — "
+                f"{df_saved.iloc[i].get('Instansi', '-')} "
+                f"({df_saved.iloc[i].get('Unit Penempatan', '-')})"
+            )
+
+        cmp_col1, cmp_col2 = st.columns(2)
+        with cmp_col1:
+            idx_a = st.selectbox(
+                "Formasi A",
+                options=list(range(len(df_saved))),
+                index=0,
+                format_func=_fmt_cmp_option,
+                key="cmp_saved_idx_a",
+            )
+        with cmp_col2:
+            idx_b = st.selectbox(
+                "Formasi B",
+                options=list(range(len(df_saved))),
+                index=1,
+                format_func=_fmt_cmp_option,
+                key="cmp_saved_idx_b",
+            )
+
+        if idx_a is None or idx_b is None or idx_a == idx_b:
+            st.warning(
+                "Pilih dua formasi yang berbeda pada **Formasi A** dan **Formasi B** di atas.",
+                title="Formasi Sama Dipilih",
+                icon=":material/info:",
+            )
+            return
+
+        row_a = df_saved.iloc[idx_a]
+        row_b = df_saved.iloc[idx_b]
+
+        def _safe_int(val: Any) -> int:
+            try:
+                if val is None or (isinstance(val, float) and math.isnan(val)):
+                    return 0
+                return int(float(val))
+            except (ValueError, TypeError):
+                return 0
+
+        def _count_majors(row_item: pd.Series) -> int:
+            raw_p = str(row_item.get("Kualifikasi Pendidikan", "-") or "-").strip()
+            if not raw_p or raw_p == "-":
+                return 0
+            return len([p for p in re.split(r"\s*[|/]\s*", raw_p) if p.strip() and p.strip() != "-"])
+
+        def _count_docs(row_item: pd.Series) -> int:
+            raw_r = str(row_item.get("Persyaratan Administrasi", "-") or "-").strip()
+            if not raw_r or raw_r == "-":
+                return 0
+            return len([ln for ln in raw_r.splitlines() if ln.strip() and ln.strip() != "-"])
+
+        kuota_a, kuota_b = _safe_int(row_a.get("Kuota Formasi")), _safe_int(row_b.get("Kuota Formasi"))
+        gmin_a, gmax_a = _safe_int(row_a.get("Gaji Minimum (Rp)")), _safe_int(row_a.get("Gaji Maksimum (Rp)"))
+        gmin_b, gmax_b = _safe_int(row_b.get("Gaji Minimum (Rp)")), _safe_int(row_b.get("Gaji Maksimum (Rp)"))
+        pend_a_cnt, pend_b_cnt = _count_majors(row_a), _count_majors(row_b)
+        req_a_cnt, req_b_cnt = _count_docs(row_a), _count_docs(row_b)
+
+        badges: List[str] = []
+        if kuota_a > kuota_b:
+            badges.append(f":green-badge[:material/groups: Kuota A lebih banyak (+{format_ribuan(kuota_a - kuota_b)})]")
+        elif kuota_b > kuota_a:
+            badges.append(f":green-badge[:material/groups: Kuota B lebih banyak (+{format_ribuan(kuota_b - kuota_a)})]")
+        else:
+            badges.append(f":gray-badge[:material/groups: Kuota sama ({format_ribuan(kuota_a)} orang)]")
+
+        if gmax_a > 0 and gmax_b > 0:
+            if gmax_a > gmax_b:
+                badges.append(f":blue-badge[:material/payments: Gaji maks A lebih tinggi (+{format_rupiah(gmax_a - gmax_b)})]")
+            elif gmax_b > gmax_a:
+                badges.append(f":blue-badge[:material/payments: Gaji maks B lebih tinggi (+{format_rupiah(gmax_b - gmax_a)})]")
+            else:
+                badges.append(f":gray-badge[:material/payments: Gaji maks sama ({format_rupiah(gmax_a)})]")
+
+        badges.append(
+            f":violet-badge[:material/checklist: Dokumen syarat: A {req_a_cnt} vs B {req_b_cnt}]"
+        )
+        st.markdown(" &nbsp; ".join(badges))
+
+        gaji_text_a = f"{format_rupiah(gmin_a)} – {format_rupiah(gmax_a)}" if gmax_a > 0 else "Belum dicantumkan instansi"
+        gaji_text_b = f"{format_rupiah(gmin_b)} – {format_rupiah(gmax_b)}" if gmax_b > 0 else "Belum dicantumkan instansi"
+
+        df_cmp = pd.DataFrame(
+            [
+                ("Jabatan", str(row_a.get("Jabatan", "-")), str(row_b.get("Jabatan", "-"))),
+                ("Instansi", str(row_a.get("Instansi", "-")), str(row_b.get("Instansi", "-"))),
+                ("Unit Penempatan", str(row_a.get("Unit Penempatan", "-")), str(row_b.get("Unit Penempatan", "-"))),
+                (
+                    "Pengadaan & Jenis Formasi",
+                    f"{row_a.get('Jenis Pengadaan', '-')} • {row_a.get('Jenis Formasi', '-')}",
+                    f"{row_b.get('Jenis Pengadaan', '-')} • {row_b.get('Jenis Formasi', '-')}",
+                ),
+                ("Kuota Kebutuhan", f"{format_ribuan(kuota_a)} orang", f"{format_ribuan(kuota_b)} orang"),
+                ("Estimasi Gaji", gaji_text_a, gaji_text_b),
+                ("Rentang Usia", str(row_a.get("Rentang Usia", "-")), str(row_b.get("Rentang Usia", "-"))),
+                ("Ramah Disabilitas", str(row_a.get("Ramah Disabilitas", "-")), str(row_b.get("Ramah Disabilitas", "-"))),
+                ("Cakupan Jurusan Diterima", f"{pend_a_cnt} jurusan", f"{pend_b_cnt} jurusan"),
+                ("Jumlah Dokumen Persyaratan", f"{req_a_cnt} dokumen", f"{req_b_cnt} dokumen"),
+            ],
+            columns=["Aspek Perbandingan", "Formasi A", "Formasi B"],
+        )
+        st.dataframe(
+            df_cmp,
+            hide_index=True,
+            width="stretch",
+            alt="Tabel perbandingan berdampingan Formasi A dan Formasi B",
+        )
+
+        with st.expander(
+            ":material/splitscreen: Lihat Rincian Deskripsi & Dokumen Persyaratan Berdampingan (A vs B)",
+            expanded=False,
+        ):
+            col_det_a, col_det_b = st.columns(2)
+            with col_det_a:
+                st.markdown("##### :blue-badge[Formasi A]")
+                render_formation_detail_card(row_a, show_save_button=False, key_prefix="cmp_card_a")
+            with col_det_b:
+                st.markdown("##### :violet-badge[Formasi B]")
+                render_formation_detail_card(row_b, show_save_button=False, key_prefix="cmp_card_b")
+            _render_expander_close_footer("Tutup Perbandingan Rincian")
+
+
+def _render_saved_formations_panel() -> None:
+    """Merender menu khusus 'Formasi Tersimpan' agar formasi lintas pencarian mudah dilihat dalam satu tempat."""
+    saved_map: Dict[str, Dict[str, Any]] = st.session_state.get("saved_formations", {})
+    st.subheader(":material/bookmarks: Formasi Tersimpan")
+    st.caption(
+        "Semua formasi yang Anda simpan dari berbagai pencarian berkumpul di sini. "
+        "Anda dapat membandingkan detail, menghapus item, atau mengunduh sekaligus."
+    )
+
+    if not saved_map:
+        st.info(
+            "Belum ada formasi yang disimpan.\n\n"
+            "Cara menyimpan: buka **Detail Formasi** lalu klik **Simpan Formasi**, atau centang baris "
+            "pada tabel hasil pencarian lalu klik **Simpan Formasi Tercentang**.",
+            title="Daftar Formasi Tersimpan Masih Kosong",
+            icon=":material/bookmark_border:",
+        )
+    else:
+        saved_keys = list(saved_map.keys())
+        df_saved = pd.DataFrame([saved_map[k] for k in saved_keys])
+        quota_series = (
+            pd.to_numeric(df_saved["Kuota Formasi"], errors="coerce").fillna(0)
+            if "Kuota Formasi" in df_saved.columns and not df_saved.empty
+            else pd.Series(dtype="float64")
+        )
+        total_saved_quota = int(quota_series.sum()) if not quota_series.empty else 0
+        max_saved_quota = int(quota_series.max()) if not quota_series.empty else 0
+        total_saved_inst = (
+            int(df_saved["Instansi"].nunique()) if "Instansi" in df_saved.columns else 0
+        )
+
+        saved_kpi_grid = st.grid(4, min_column_width=145, gap="small")
+        with saved_kpi_grid.cell():
+            with st.container(border=True, height="stretch", key="saved_kpi_1"):
+                st.metric(
+                    label="Total Formasi",
+                    value=format_ribuan(len(df_saved)),
+                    icon=":material/bookmarks:",
+                )
+        with saved_kpi_grid.cell():
+            with st.container(border=True, height="stretch", key="saved_kpi_2"):
+                st.metric(
+                    label="Total Kuota",
+                    value=format_ribuan(total_saved_quota),
+                    icon=":material/groups:",
+                )
+        with saved_kpi_grid.cell():
+            with st.container(border=True, height="stretch", key="saved_kpi_3"):
+                st.metric(
+                    label="Total Instansi",
+                    value=format_ribuan(total_saved_inst),
+                    icon=":material/account_balance:",
+                )
+        with saved_kpi_grid.cell():
+            with st.container(border=True, height="stretch", key="saved_kpi_4"):
+                st.metric(
+                    label="Kuota Terbanyak",
+                    value=format_ribuan(max_saved_quota),
+                    icon=":material/trending_up:",
+                )
+
+        preview_cols = [
+            c
+            for c in (
+                "Instansi",
+                "Jabatan",
+                "Unit Penempatan",
+                "Kualifikasi Pendidikan",
+                "Jenis Pengadaan",
+                "Jenis Formasi",
+                "Kuota Formasi",
+                "Gaji Minimum (Rp)",
+                "Gaji Maksimum (Rp)",
+            )
+            if c in df_saved.columns
+        ]
+        st.dataframe(
+            df_saved[preview_cols]
+            if len(df_saved) > STYLER_MAX_ROWS
+            else style_formations_for_grid(df_saved[preview_cols]),
+            hide_index=True,
+            width="stretch",
+            alt="Tabel daftar formasi tersimpan lintas pencarian",
+        )
+
+        with st.container(horizontal=True):
+            if st.button(
+                "Kosongkan Semua Tersimpan",
+                icon=":material/delete_sweep:",
+                type="secondary",
+                key="btn_clear_all_saved",
+            ):
+                st.session_state["saved_formations"] = {}
+                st.toast("Seluruh formasi tersimpan dikosongkan.", icon=":material/delete:")
+                st.rerun()
+
+        _render_saved_comparison_section(df_saved)
+
+        st.markdown("**:material/fact_check: Lihat Detail / Hapus Formasi Tersimpan**")
+        chosen_saved_idx = st.selectbox(
+            "Pilih Formasi Tersimpan",
+            options=list(range(len(df_saved))),
+            format_func=lambda i: (
+                f"{i + 1}. {df_saved.iloc[i].get('Jabatan', '-')} — "
+                f"{df_saved.iloc[i].get('Instansi', '-')} "
+                f"({df_saved.iloc[i].get('Unit Penempatan', '-')})"
+            ),
+            key="select_saved_detail_idx",
+        )
+        if chosen_saved_idx is not None and 0 <= chosen_saved_idx < len(df_saved):
+            render_formation_detail_card(
+                df_saved.iloc[chosen_saved_idx],
+                show_save_button=True,
+                key_prefix="saved_tab",
+            )
+
+        st.divider()
+        st.markdown("**:material/download: Unduh Seluruh Formasi Tersimpan**")
+        saved_meta = {
+            "resolved_pendidikan": "FORMASI_TERSIMPAN",
+            "total_records": len(df_saved),
+        }
+        dl1, dl2, dl3 = st.columns(3)
+        with dl1:
+            st.download_button(
+                label=f"CSV ({format_ribuan(len(df_saved))})",
+                icon=":material/csv:",
+                data=lambda: to_csv_bytes(df_saved),
+                file_name=build_export_filename("formasi_tersimpan", "csv", "saved", len(df_saved)),
+                mime="text/csv",
+                on_click="ignore",
+                width="stretch",
+                type="primary",
+                key="dl_saved_csv",
+            )
+        with dl2:
+            st.download_button(
+                label=f"Excel ({format_ribuan(len(df_saved))})",
+                icon=":material/table:",
+                data=lambda: to_excel_bytes(df_saved, sheet_name="Formasi Tersimpan", metadata=saved_meta),
+                file_name=build_export_filename("formasi_tersimpan", "xlsx", "saved", len(df_saved)),
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                on_click="ignore",
+                width="stretch",
+                type="primary",
+                key="dl_saved_xlsx",
+            )
+        with dl3:
+            st.download_button(
+                label=f"JSON ({format_ribuan(len(df_saved))})",
+                icon=":material/data_object:",
+                data=lambda: to_json_bytes(df_saved, include_metadata=saved_meta),
+                file_name=build_export_filename("formasi_tersimpan", "json", "saved", len(df_saved)),
+                mime="application/json",
+                on_click="ignore",
+                width="stretch",
+                type="primary",
+                key="dl_saved_json",
+            )
+
+    with st.expander(":material/sync_saved_locally: Cadangkan / Pulihkan Daftar Tersimpan (JSON)", expanded=False):
+        st.caption(
+            "Unduh file cadangan `.json` agar daftar formasi tersimpan Anda tidak hilang saat tab browser ditutup atau di-refresh."
+        )
+        if saved_map:
+            backup_bytes = json.dumps(list(saved_map.values()), ensure_ascii=False, indent=2).encode("utf-8")
+            st.download_button(
+                label="Unduh Cadangan Daftar (.json)",
+                icon=":material/download:",
+                data=backup_bytes,
+                file_name="cadangan_formasi_tersimpan.json",
+                mime="application/json",
+                key="dl_saved_backup_json",
+            )
+        uploaded_backup = st.file_uploader(
+            "Pulihkan dari File Cadangan (.json)",
+            type=["json"],
+            key="upload_saved_backup_json",
+        )
+        if uploaded_backup is not None:
+            try:
+                loaded_items = json.loads(uploaded_backup.getvalue().decode("utf-8"))
+                if isinstance(loaded_items, dict) and isinstance(loaded_items.get("data"), list):
+                    loaded_items = loaded_items["data"]
+                if isinstance(loaded_items, list):
+                    restored_count = _save_dataframe_rows(pd.DataFrame(loaded_items))
+                    if restored_count > 0:
+                        st.toast(f"{restored_count} formasi berhasil dipulihkan!", icon=":material/check_circle:")
+                        st.rerun()
+                    else:
+                        st.info("Seluruh formasi dalam file cadangan sudah ada di daftar tersimpan.")
+                else:
+                    st.error("Format file JSON cadangan tidak dikenali.")
+            except Exception as exc:
+                st.error(f"Gagal membaca file cadangan: {exc}")
 
 
 # ============================================================================
@@ -510,10 +1015,36 @@ def load_pendidikan_dropdown_options(spf_url: str, is_demo: bool) -> List[str]:
     return get_available_pendidikan_options(spf_url=spf_url)
 
 
+@st.cache_data(ttl=900, show_spinner=False, max_entries=8)
+def load_instansi_jabatan_options(spf_url: str, is_demo: bool) -> Tuple[List[str], List[str]]:
+    """Memuat daftar rekomendasi Nama Instansi & Nama Jabatan dari cache 15 menit (0 beban API tambahan)."""
+    if is_demo:
+        demo_df, _ = fetch_formations_paginated(demo_mode=True)
+        inst_list = sorted(
+            {str(v).strip() for v in demo_df["Instansi"].dropna().unique() if str(v).strip() and str(v).strip() != "-"}
+        ) if "Instansi" in demo_df.columns else []
+        jab_list = sorted(
+            {str(v).strip() for v in demo_df["Jabatan"].dropna().unique() if str(v).strip() and str(v).strip() != "-"}
+        ) if "Jabatan" in demo_df.columns else []
+        return inst_list, jab_list
+    return get_available_instansi_jabatan_options(spf_url=spf_url)
+
+
 # ============================================================================
 # 4. SIDEBAR: PANEL KONTROL PENCARIAN DINAMIS (FR-1 & NFR-2)
 # ============================================================================
 with st.sidebar:
+    sidebar_saved_cnt = len(st.session_state.get("saved_formations", {}))
+    st.button(
+        f"Formasi Tersimpan ({format_ribuan(sidebar_saved_cnt)})",
+        icon=":material/bookmarks:",
+        type="primary" if sidebar_saved_cnt > 0 else "secondary",
+        width="stretch",
+        key="btn_sidebar_open_saved",
+        on_click=_open_saved_tab_callback,
+        help="Buka tab Formasi Tersimpan untuk melihat daftar simpanan dan membandingkan 2 formasi.",
+    )
+    st.divider()
     st.subheader(":material/bolt: Pintasan 1-Klik")
     for idx_q, (q_label, q_pend, q_pengadaan, q_formasi) in enumerate(QUICK_SEARCH_PRESETS):
         st.button(
@@ -573,20 +1104,35 @@ with st.sidebar:
         key="select_jenis_formasi",
         on_change="ignore",
     )
-    instansi_input = st.text_input(
+    instansi_options, jabatan_options = load_instansi_jabatan_options(
+        spf_url=active_spf_for_opts,
+        is_demo=active_demo_for_opts,
+    )
+    instansi_selected = st.selectbox(
         "Nama Instansi",
-        value="",
-        placeholder="Contoh: Kementerian Keuangan, BRIN, DKI Jakarta",
+        options=instansi_options,
+        index=None,
+        placeholder="Ketik instansi, misal: Kementerian Keuangan, BRIN",
+        accept_new_options=True,
+        filter_mode="contains",
+        on_change="ignore",
         key="input_instansi",
-        on_change="ignore",
+        help="Pilih dari rekomendasi instansi atau ketik kata kunci bebas lalu tekan Enter.",
     )
-    jabatan_input = st.text_input(
+    instansi_input = (instansi_selected or "").strip()
+
+    jabatan_selected = st.selectbox(
         "Nama Jabatan",
-        value="",
-        placeholder="Contoh: Pranata Komputer, Peneliti, Auditor",
-        key="input_jabatan",
+        options=jabatan_options,
+        index=None,
+        placeholder="Ketik jabatan, misal: Pranata Komputer, Peneliti",
+        accept_new_options=True,
+        filter_mode="contains",
         on_change="ignore",
+        key="input_jabatan",
+        help="Pilih dari rekomendasi jabatan atau ketik kata kunci bebas lalu tekan Enter.",
     )
+    jabatan_input = (jabatan_selected or "").strip()
 
     search_submitted = st.button(
         "Cari & Tarik Data Formasi",
@@ -741,6 +1287,7 @@ if search_submitted or auto_triggered:
                 st.session_state["df_formations"] = df_result
                 st.session_state["search_meta"] = meta_result
                 st.session_state["table_version"] += 1
+                st.session_state["nav_main_menu"] = "explore"
 
                 # Sinkronkan parameter ke URL agar tahan refresh (F5) & bisa di-bookmark 1-sentuh
                 if not meta_result.get("demo_mode"):
@@ -830,6 +1377,118 @@ if search_submitted or auto_triggered:
 # ============================================================================
 # 6. AREA EKSPLORASI INTERAKTIF, KPI, TABEL CHECKBOX, & DUAL EXPORT
 # ============================================================================
+collapse_seq = int(st.session_state.get("_collapse_sidebar_seq", 0))
+if collapse_seq != int(st.session_state.get("_last_collapsed_seq", 0)):
+    st.session_state["_last_collapsed_seq"] = collapse_seq
+    st.html(
+        f"""
+        <script>
+        (() => {{
+            const _seq = {collapse_seq};
+            if (window.innerWidth > 768) return;
+            setTimeout(() => {{
+                const sb = document.querySelector('section[data-testid="stSidebar"]');
+                if (!sb || sb.getAttribute('data-collapsed') === 'true') return;
+                const btn = document.querySelector('[data-testid="stSidebarCollapseButton"] button');
+                if (btn) {{
+                    btn.click();
+                    return;
+                }}
+                const mainEl = document.querySelector('section[data-testid="stMain"]');
+                if (mainEl) {{
+                    mainEl.dispatchEvent(new MouseEvent('mousedown', {{ bubbles: true }}));
+                }}
+            }}, 180);
+        }})();
+        </script>
+        """,
+        unsafe_allow_javascript=True,
+    )
+
+saved_total_count = len(st.session_state.get("saved_formations", {}))
+active_main_menu = str(st.session_state.get("nav_main_menu", "explore"))
+
+if active_main_menu == "explore":
+    _nav_theme_css = """
+    <style>
+    .st-key-btn_nav_explore button {
+        background: linear-gradient(135deg, #0d9488 0%, #14b8a6 100%) !important;
+        border: 2px solid #5eead4 !important;
+        color: #ffffff !important;
+        box-shadow: 0 4px 16px rgba(20, 184, 166, 0.42) !important;
+    }
+    .st-key-btn_nav_saved button {
+        background: linear-gradient(135deg, rgba(147, 51, 234, 0.38), rgba(219, 39, 119, 0.36)) !important;
+        border: 1.5px solid rgba(244, 114, 182, 0.78) !important;
+        color: #fdf2f8 !important;
+    }
+    .st-key-btn_nav_saved button:hover {
+        background: linear-gradient(135deg, rgba(147, 51, 234, 0.58), rgba(219, 39, 119, 0.56)) !important;
+    }
+    </style>
+    """
+else:
+    _nav_theme_css = """
+    <style>
+    .st-key-btn_nav_saved button {
+        background: linear-gradient(135deg, #9333ea 0%, #db2777 100%) !important;
+        border: 2px solid #f9a8d4 !important;
+        color: #ffffff !important;
+        box-shadow: 0 4px 16px rgba(219, 39, 119, 0.45) !important;
+    }
+    .st-key-btn_nav_explore button {
+        background: linear-gradient(135deg, rgba(13, 148, 136, 0.36), rgba(20, 184, 166, 0.32)) !important;
+        border: 1.5px solid rgba(94, 234, 212, 0.72) !important;
+        color: #ccfbf1 !important;
+    }
+    .st-key-btn_nav_explore button:hover {
+        background: linear-gradient(135deg, rgba(13, 148, 136, 0.55), rgba(20, 184, 166, 0.50)) !important;
+    }
+    </style>
+    """
+st.html(_nav_theme_css)
+
+with st.container(border=True, key="main_nav_card"):
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown(
+            "**:material/layers: Menu Utama** — Pilih halaman **Eksplorasi Formasi** atau **Formasi Tersimpan**"
+        )
+        if saved_total_count > 0:
+            st.badge(
+                f"{format_ribuan(saved_total_count)} Tersimpan",
+                icon=":material/bookmarks:",
+                color="violet",
+            )
+    nav_grid = st.grid(2, min_column_width=155, gap="small")
+    with nav_grid.cell():
+        if st.button(
+            "Eksplorasi Formasi",
+            icon=":material/travel_explore:",
+            width="stretch",
+            key="btn_nav_explore",
+        ):
+            if active_main_menu != "explore":
+                st.session_state["nav_main_menu"] = "explore"
+                st.rerun()
+    with nav_grid.cell():
+        saved_btn_label = (
+            f"Formasi Tersimpan ({format_ribuan(saved_total_count)})"
+            if saved_total_count > 0
+            else "Formasi Tersimpan"
+        )
+        if st.button(
+            saved_btn_label,
+            icon=":material/bookmarks:",
+            width="stretch",
+            key="btn_nav_saved",
+        ):
+            if active_main_menu != "saved":
+                st.session_state["nav_main_menu"] = "saved"
+                st.rerun()
+if active_main_menu == "saved":
+    _render_saved_formations_panel()
+    st.stop()
+
 df_master: pd.DataFrame | None = st.session_state.get("df_formations")
 meta_info: Dict[str, Any] = st.session_state.get("search_meta", {})
 
@@ -1036,7 +1695,7 @@ else:
     rupiah_fmt = "Rp %,d" if use_fast_arrow_grid else None
 
     full_column_config = {
-        "Instansi": st.column_config.TextColumn("Instansi", width=220, pinned=True),
+        "Instansi": st.column_config.TextColumn("Instansi", width=220),
         "Jabatan": st.column_config.TextColumn("Jabatan", width=230),
         "Unit Penempatan": st.column_config.TextColumn("Unit Penempatan / Lokasi", width=280),
         "Kualifikasi Pendidikan": st.column_config.TextColumn("Kualifikasi Pendidikan", width=240),
@@ -1186,11 +1845,40 @@ else:
 
     # Pratinjau Shortlist & Pembaca Deskripsi + Persyaratan Lengkap
     if shortlisted_count > 0:
-        with st.expander(
-            f":material/bookmark_star: Pratinjau Shortlist & Persyaratan Administrasi Lengkap "
-            f"({format_ribuan(shortlisted_count)} Formasi — Total {format_ribuan(shortlisted_quota)} Kuota)",
-            expanded=True,
-        ):
+        with st.container(horizontal=True):
+            if st.button(
+                f"Simpan {format_ribuan(shortlisted_count)} Formasi Tercentang ke Menu Tersimpan",
+                icon=":material/bookmark_add:",
+                type="primary",
+                key="btn_save_shortlist_batch",
+            ):
+                added_cnt = _save_dataframe_rows(df_selected)
+                if added_cnt > 0:
+                    st.toast(
+                        f"{format_ribuan(added_cnt)} formasi baru ditambahkan! "
+                        "Buka tab 'Formasi Tersimpan' di atas halaman.",
+                        icon=":material/bookmarks:",
+                    )
+                else:
+                    st.toast(
+                        "Seluruh formasi tercentang sudah ada di Formasi Tersimpan.",
+                        icon=":material/info:",
+                    )
+                st.rerun()
+            if len(st.session_state.get("saved_formations", {})) > 0:
+                st.button(
+                    "Buka Tab Formasi Tersimpan",
+                    icon=":material/bookmarks:",
+                    type="secondary",
+                    key="btn_goto_saved_from_shortlist",
+                    on_click=_open_saved_tab_callback,
+                )
+
+        with st.container(border=True):
+            st.markdown(
+                f"**:material/bookmark_star: Pratinjau Shortlist & Persyaratan Administrasi Lengkap "
+                f"({format_ribuan(shortlisted_count)} Formasi — Total {format_ribuan(shortlisted_quota)} Kuota)**"
+            )
             preview_cols = [
                 c
                 for c in (
@@ -1212,13 +1900,22 @@ else:
                 alt="Tabel pratinjau daftar formasi shortlist terpilih",
             )
 
-            st.markdown("**Rincian Deskripsi Pekerjaan & Persyaratan Administrasi Item Terpilih:**")
+            st.markdown(
+                "**Rincian Deskripsi Pekerjaan & Persyaratan Administrasi Item Terpilih (Klik untuk Membuka):**"
+            )
             max_cards = min(len(df_selected), 50)
             if len(df_selected) > max_cards:
-                st.caption(f"Menampilkan {max_cards} kartu detail pertama dari {format_ribuan(len(df_selected))} baris terpilih.")
-            for idx, row in df_selected.iloc[:max_cards].iterrows():
-                render_formation_detail_card(row, item_number=int(idx) + 1)
-            _render_expander_close_footer("Tutup Pratinjau Shortlist")
+                st.caption(
+                    f"Menampilkan {max_cards} kartu detail pertama dari {format_ribuan(len(df_selected))} baris terpilih."
+                )
+            for item_no, (_, row) in enumerate(df_selected.iloc[:max_cards].iterrows(), start=1):
+                exp_item_label = (
+                    f"{item_no}. {row.get('Jabatan', '-')} — "
+                    f"{row.get('Instansi', '-')} ({row.get('Unit Penempatan', '-')})"
+                )
+                with st.expander(exp_item_label, expanded=False):
+                    render_formation_detail_card(row, item_number=item_no, key_prefix="shortlist")
+                    _render_expander_close_footer("Tutup Rincian Formasi Ini")
 
     # ------------------------------------------------------------------------
     # FR-4: Dual-Mode Export Engine (Deferred On-Click Callables — 0 RAM/CPU saat idle!)
