@@ -8,10 +8,13 @@ ke format CSV, Excel (.xlsx), dan JSON.
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import json
 import math
 import re
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple
 
@@ -23,19 +26,70 @@ from streamlit.typing import DataframeState
 # Pastikan direktori modul `src/` berada di urutan pertama sys.path.
 # Catatan penting Streamlit Cloud: saat `src/app.py` menjadi main module, LocalSourcesWatcher
 # melacak modul sejajar sebagai `config`, `exporter`, dan `fetcher` (bukan `src.config`).
-# Mengimpor langsung sebagai modul sejajar + reload guard mencegah ImportError akibat cache lama saat git push.
 _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
-import config as _cfg_mod  # type: ignore[import-not-found]  # noqa: E402
-import exporter as _exp_mod  # type: ignore[import-not-found]  # noqa: E402
-import fetcher as _fch_mod  # type: ignore[import-not-found]  # noqa: E402
+_IMPORT_LOCK = getattr(sys, "_sscasn_import_lock", None)
+if _IMPORT_LOCK is None:
+    _IMPORT_LOCK = threading.RLock()
+    setattr(sys, "_sscasn_import_lock", _IMPORT_LOCK)
 
-if getattr(_cfg_mod, "MODULE_SCHEMA_VERSION", None) != "2026.9":
-    _cfg_mod = importlib.reload(_cfg_mod)
-    _exp_mod = importlib.reload(_exp_mod)
-    _fch_mod = importlib.reload(_fch_mod)
+
+def _import_local_module(
+    mod_name: str,
+    expected_version: str | None = None,
+    required_attr: str | None = None,
+) -> Any:
+    """
+    Memuat modul lokal di `src/` dengan proteksi penuh terhadap race condition
+    `KeyError` pada `importlib._bootstrap._load_unlocked` saat Streamlit Cloud
+    melakukan hot-reload (`LocalSourcesWatcher` menghapus `sys.modules` di thread lain).
+    """
+    with _IMPORT_LOCK:
+        last_err: BaseException | None = None
+        for attempt in range(4):
+            try:
+                mod = importlib.import_module(mod_name)
+                needs_reload = (
+                    (
+                        expected_version is not None
+                        and getattr(mod, "MODULE_SCHEMA_VERSION", None) != expected_version
+                    )
+                    or (required_attr is not None and not hasattr(mod, required_attr))
+                )
+                if needs_reload:
+                    if mod_name in sys.modules:
+                        mod = importlib.reload(sys.modules[mod_name])
+                    else:
+                        mod = importlib.import_module(mod_name)
+                return mod
+            except KeyError as exc:
+                last_err = exc
+                time.sleep(0.05 * (attempt + 1))
+            except ImportError as exc:
+                last_err = exc
+                time.sleep(0.05 * (attempt + 1))
+
+        # Fallback deterministik langsung dari file tanpa `sys.modules.pop()`
+        mod_path = _THIS_DIR / f"{mod_name}.py"
+        spec = importlib.util.spec_from_file_location(mod_name, mod_path)
+        if spec is None or spec.loader is None:
+            raise ImportError(
+                f"Gagal memuat spesifikasi modul {mod_name} dari {mod_path}"
+            ) from last_err
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[mod_name] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+
+_TARGET_SCHEMA_VERSION = "2026.10"
+_cfg_mod = _import_local_module("config", expected_version=_TARGET_SCHEMA_VERSION)
+_exp_mod = _import_local_module("exporter", required_attr="to_excel_bytes")
+_fch_mod = _import_local_module(
+    "fetcher", required_attr="get_available_instansi_jabatan_options"
+)
 
 COMMON_PENDIDIKAN_PRESETS = _cfg_mod.COMMON_PENDIDIKAN_PRESETS
 DEFAULT_REF_PENDIDIKAN_URL = _cfg_mod.DEFAULT_REF_PENDIDIKAN_URL

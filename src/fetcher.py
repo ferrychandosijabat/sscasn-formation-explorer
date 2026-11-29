@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import gc
 import html
+import importlib
+import importlib.util
 import random
 import re
 import sys
@@ -25,27 +27,48 @@ _FETCHER_DIR = Path(__file__).resolve().parent
 if str(_FETCHER_DIR) not in sys.path:
     sys.path.insert(0, str(_FETCHER_DIR))
 
-from config import (  # type: ignore[import-not-found]
-    ALLOWED_API_DOMAIN_SUFFIX,
-    API_CACHE_TTL_SECONDS,
-    COLUMN_MAPPING,
-    COMMON_PENDIDIKAN_PRESETS,
-    CONNECT_TIMEOUT_SECONDS,
-    DEFAULT_HEADERS,
-    DEFAULT_PAGE_SIZE,
-    DEFAULT_REF_PENDIDIKAN_URL,
-    DEFAULT_SPF_URL,
-    DISPLAY_COLUMNS,
-    FORCE_REFRESH_COOLDOWN_SECONDS,
-    JENIS_FORMASI_OPTIONS,
-    JENIS_PENGADAAN_OPTIONS,
-    MAX_DELAY_SECONDS,
-    MAX_RETRIES,
-    MIN_DELAY_SECONDS,
-    PORTAL_BASE_URL,
-    REQUEST_TIMEOUT_SECONDS,
-    TINGKAT_PENDIDIKAN_MAP,
-)
+
+def _load_config_module() -> Any:
+    """Memuat modul `config` dengan proteksi KeyError saat Streamlit Cloud hot-reload."""
+    last_err: BaseException | None = None
+    for attempt in range(3):
+        try:
+            return importlib.import_module("config")
+        except (KeyError, ImportError) as exc:
+            last_err = exc
+            time.sleep(0.05 * (attempt + 1))
+
+    cfg_path = _FETCHER_DIR / "config.py"
+    spec = importlib.util.spec_from_file_location("config", cfg_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Gagal memuat config.py dari {cfg_path}") from last_err
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["config"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_cfg = _load_config_module()
+
+ALLOWED_API_DOMAIN_SUFFIX = _cfg.ALLOWED_API_DOMAIN_SUFFIX
+API_CACHE_TTL_SECONDS = _cfg.API_CACHE_TTL_SECONDS
+COLUMN_MAPPING = _cfg.COLUMN_MAPPING
+COMMON_PENDIDIKAN_PRESETS = _cfg.COMMON_PENDIDIKAN_PRESETS
+CONNECT_TIMEOUT_SECONDS = _cfg.CONNECT_TIMEOUT_SECONDS
+DEFAULT_HEADERS = _cfg.DEFAULT_HEADERS
+DEFAULT_PAGE_SIZE = _cfg.DEFAULT_PAGE_SIZE
+DEFAULT_REF_PENDIDIKAN_URL = _cfg.DEFAULT_REF_PENDIDIKAN_URL
+DEFAULT_SPF_URL = _cfg.DEFAULT_SPF_URL
+DISPLAY_COLUMNS = _cfg.DISPLAY_COLUMNS
+FORCE_REFRESH_COOLDOWN_SECONDS = _cfg.FORCE_REFRESH_COOLDOWN_SECONDS
+JENIS_FORMASI_OPTIONS = _cfg.JENIS_FORMASI_OPTIONS
+JENIS_PENGADAAN_OPTIONS = _cfg.JENIS_PENGADAAN_OPTIONS
+MAX_DELAY_SECONDS = _cfg.MAX_DELAY_SECONDS
+MAX_RETRIES = _cfg.MAX_RETRIES
+MIN_DELAY_SECONDS = _cfg.MIN_DELAY_SECONDS
+PORTAL_BASE_URL = _cfg.PORTAL_BASE_URL
+REQUEST_TIMEOUT_SECONDS = _cfg.REQUEST_TIMEOUT_SECONDS
+TINGKAT_PENDIDIKAN_MAP = _cfg.TINGKAT_PENDIDIKAN_MAP
 
 
 class SSCASNFetchError(Exception):

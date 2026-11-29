@@ -26,7 +26,7 @@ if str(_EXPORTER_DIR) not in sys.path:
 
 try:
     from config import EXCEL_RICH_STYLE_MAX_ROWS  # type: ignore[import-not-found]
-except ImportError:
+except (ImportError, KeyError):
     EXCEL_RICH_STYLE_MAX_ROWS = 20_000  # type: ignore[misc]
 
 EXCEL_MAX_ROWS_LIMIT = 1_048_500  # Batas spesifikasi format .xlsx (1.048.576 baris)
