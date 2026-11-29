@@ -45,6 +45,10 @@ REQUEST_TIMEOUT_SECONDS: int = 30
 MAX_RETRIES: int = 3
 API_CACHE_TTL_SECONDS: int = 900  # 15 menit (sesuai TTL cache portal resmi SSCASN 2026)
 
+# Batas baris untuk mode tampilan kaya vs mode performa tinggi (ratusan ribu baris)
+STYLER_MAX_ROWS: int = 15_000
+EXCEL_RICH_STYLE_MAX_ROWS: int = 20_000
+
 # ============================================================================
 # 3. PEMETAAN FILTER PENCARIAN (JENIS PENGADAAN, FORMASI, & CONTOH PENDIDIKAN)
 # ============================================================================

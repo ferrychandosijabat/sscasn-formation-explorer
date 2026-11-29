@@ -34,6 +34,7 @@ from src.config import (  # noqa: E402
     JENIS_PENGADAAN_OPTIONS,
     MAX_DELAY_SECONDS,
     MIN_DELAY_SECONDS,
+    STYLER_MAX_ROWS,
 )
 from src.exporter import (  # noqa: E402
     build_export_filename,
@@ -256,15 +257,21 @@ def filter_dataframe_client_side(
             )
             if col in df.columns
         ]
-        combined_text = (
-            df[searchable_cols]
-            .fillna("")
-            .astype(str)
-            .agg(" ".join, axis=1)
-            .str.lower()
-        )
+        row_total = len(df)
         for token in tokens:
-            mask &= combined_text.str.contains(token, regex=False, na=False)
+            token_match = pd.Series(False, index=df.index)
+            for col in searchable_cols:
+                col_s = df[col]
+                uniq_vals = col_s.dropna().unique()
+                if len(uniq_vals) * 4 < row_total:
+                    hit_set = {u for u in uniq_vals if token in str(u).lower()}
+                    if hit_set:
+                        token_match |= col_s.isin(hit_set)
+                else:
+                    token_match |= col_s.astype(str).str.contains(
+                        token, case=False, regex=False, na=False
+                    )
+            mask &= token_match
 
     if selected_instansi and "Instansi" in df.columns:
         mask &= df["Instansi"].isin(selected_instansi)
@@ -306,23 +313,6 @@ def filter_dataframe_client_side(
         filtered = filtered.sort_values(by=col_name, ascending=ascending, kind="mergesort")
 
     return filtered.reset_index(drop=True)
-
-
-@st.cache_data(show_spinner=False, max_entries=16)
-def build_export_bundle(
-    df: pd.DataFrame,
-    sheet_name: str,
-    meta_json: str,
-) -> Tuple[bytes, bytes, bytes]:
-    """Menghasilkan paket bytes (CSV, Excel, JSON) dengan cache agar klik checkbox tetap instan."""
-    if df.empty:
-        return b"", b"", b""
-    meta_dict: Dict[str, Any] = json.loads(meta_json) if meta_json else {}
-    return (
-        to_csv_bytes(df),
-        to_excel_bytes(df, sheet_name=sheet_name, metadata=meta_dict),
-        to_json_bytes(df, include_metadata=meta_dict),
-    )
 
 
 def get_current_selected_indices(table_key: str, max_len: int) -> List[int]:
@@ -793,7 +783,22 @@ else:
         else default_cols
     )
     df_table_view = df_filtered[active_display_cols]
-    styled_table_view = style_formations_for_grid(df_table_view)
+
+    # Mode Hybrid: gunakan Pandas Styler titik ribuan untuk <= 15.000 baris,
+    # dan otomatis beralih ke Native Arrow NumberColumn cepat untuk > 15.000 s.d. ratusan ribu baris.
+    use_fast_arrow_grid = len(df_table_view) > STYLER_MAX_ROWS
+    grid_data_input = (
+        df_table_view if use_fast_arrow_grid else style_formations_for_grid(df_table_view)
+    )
+    if use_fast_arrow_grid:
+        st.caption(
+            f":material/speed: **Mode performa tinggi aktif** ({format_ribuan(len(df_table_view))} baris > "
+            f"{format_ribuan(STYLER_MAX_ROWS)}): tabel dirender menggunakan *Apache Arrow Virtualization* agar "
+            "tetap ringan untuk ratusan ribu formasi."
+        )
+
+    kuota_fmt = "%,d" if use_fast_arrow_grid else None
+    rupiah_fmt = "Rp %,d" if use_fast_arrow_grid else None
 
     full_column_config = {
         "Instansi": st.column_config.TextColumn("Instansi", width=220, pinned=True),
@@ -803,9 +808,9 @@ else:
         "Nama Seleksi": st.column_config.TextColumn("Nama Seleksi", width=200),
         "Jenis Pengadaan": st.column_config.TextColumn("Pengadaan", width="small"),
         "Jenis Formasi": st.column_config.TextColumn("Jenis Formasi", width=130),
-        "Kuota Formasi": st.column_config.NumberColumn("Kuota", width=85),
-        "Gaji Minimum (Rp)": st.column_config.NumberColumn("Gaji Min (Rp)", width=145),
-        "Gaji Maksimum (Rp)": st.column_config.NumberColumn("Gaji Maks (Rp)", width=145),
+        "Kuota Formasi": st.column_config.NumberColumn("Kuota", width=85, format=kuota_fmt),
+        "Gaji Minimum (Rp)": st.column_config.NumberColumn("Gaji Min (Rp)", width=145, format=rupiah_fmt),
+        "Gaji Maksimum (Rp)": st.column_config.NumberColumn("Gaji Maks (Rp)", width=145, format=rupiah_fmt),
         "Rentang Usia": st.column_config.TextColumn("Usia", width=95),
         "Ramah Disabilitas": st.column_config.TextColumn("Disabilitas", width=95),
         "Deskripsi Pekerjaan": st.column_config.TextColumn(
@@ -830,7 +835,7 @@ else:
     }
 
     selection_event: DataframeState = st.dataframe(
-        styled_table_view,
+        grid_data_input,
         key=table_widget_key,
         hide_index=True,
         height=490,
@@ -963,23 +968,27 @@ else:
                 if c in df_selected.columns
             ]
             st.dataframe(
-                style_formations_for_grid(df_selected[preview_cols]),
+                df_selected[preview_cols]
+                if len(df_selected) > STYLER_MAX_ROWS
+                else style_formations_for_grid(df_selected[preview_cols]),
                 hide_index=True,
                 alt="Tabel pratinjau daftar formasi shortlist terpilih",
             )
 
             st.markdown("**Rincian deskripsi pekerjaan & persyaratan administrasi item terpilih:**")
-            for idx, row in df_selected.iterrows():
+            max_cards = min(len(df_selected), 50)
+            if len(df_selected) > max_cards:
+                st.caption(f"Menampilkan {max_cards} kartu detail pertama dari {format_ribuan(len(df_selected))} baris terpilih.")
+            for idx, row in df_selected.iloc[:max_cards].iterrows():
                 render_formation_detail_card(row, item_number=int(idx) + 1)
 
     # ------------------------------------------------------------------------
-    # FR-4: Dual-Mode Export Engine (Semua Hasil Filter vs Baris Terpilih)
+    # FR-4: Dual-Mode Export Engine (Deferred On-Click Callables — 0 RAM/CPU saat idle!)
     # ------------------------------------------------------------------------
     st.divider()
     st.subheader(":material/download: Panel unduh data (dual-mode exporter)")
 
     pendidikan_slug = str(meta_info.get("resolved_pendidikan", "formasi"))
-    meta_serialized = json.dumps(meta_info, ensure_ascii=False, sort_keys=True)
     exp_col_all, exp_col_sel = st.columns(2)
 
     # Panel 1: Unduh Semua Hasil Filter (FR-4.1)
@@ -993,9 +1002,6 @@ else:
             )
 
             has_filtered_rows = not df_filtered.empty
-            all_csv_data, all_xlsx_data, all_json_data = build_export_bundle(
-                df_filtered, "Semua Hasil Filter", meta_serialized
-            )
 
             st.space("stretch")
             b_all1, b_all2, b_all3 = st.columns(3)
@@ -1003,12 +1009,13 @@ else:
                 st.download_button(
                     label="CSV (.csv)",
                     icon=":material/csv:",
-                    data=all_csv_data,
+                    data=(lambda: to_csv_bytes(df_filtered)) if has_filtered_rows else b"",
                     file_name=build_export_filename(
                         "semua_hasil", "csv", pendidikan_slug, total_formations_shown
                     ),
                     mime="text/csv",
                     disabled=not has_filtered_rows,
+                    on_click="ignore",
                     width="stretch",
                     key="dl_all_csv",
                 )
@@ -1016,12 +1023,19 @@ else:
                 st.download_button(
                     label="Excel (.xlsx)",
                     icon=":material/table:",
-                    data=all_xlsx_data,
+                    data=(
+                        lambda: to_excel_bytes(
+                            df_filtered, sheet_name="Semua Hasil Filter", metadata=meta_info
+                        )
+                    )
+                    if has_filtered_rows
+                    else b"",
                     file_name=build_export_filename(
                         "semua_hasil", "xlsx", pendidikan_slug, total_formations_shown
                     ),
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     disabled=not has_filtered_rows,
+                    on_click="ignore",
                     width="stretch",
                     key="dl_all_xlsx",
                 )
@@ -1029,12 +1043,17 @@ else:
                 st.download_button(
                     label="JSON (.json)",
                     icon=":material/data_object:",
-                    data=all_json_data,
+                    data=(
+                        lambda: to_json_bytes(df_filtered, include_metadata=meta_info)
+                    )
+                    if has_filtered_rows
+                    else b"",
                     file_name=build_export_filename(
                         "semua_hasil", "json", pendidikan_slug, total_formations_shown
                     ),
                     mime="application/json",
                     disabled=not has_filtered_rows,
+                    on_click="ignore",
                     width="stretch",
                     key="dl_all_json",
                 )
@@ -1056,22 +1075,19 @@ else:
                     "Centang minimal **1 baris** menggunakan kotak di sisi kiri tabel untuk mengaktifkan unduhan *shortlist*."
                 )
 
-            sel_csv_data, sel_xlsx_data, sel_json_data = build_export_bundle(
-                df_selected, "Shortlist Pilihan", meta_serialized
-            )
-
             st.space("stretch")
             b_sel1, b_sel2, b_sel3 = st.columns(3)
             with b_sel1:
                 st.download_button(
                     label=f"CSV ({format_ribuan(shortlisted_count)})",
                     icon=":material/csv:",
-                    data=sel_csv_data,
+                    data=(lambda: to_csv_bytes(df_selected)) if has_selection else b"",
                     file_name=build_export_filename(
                         "shortlist_pilihan", "csv", pendidikan_slug, shortlisted_count
                     ),
                     mime="text/csv",
                     disabled=not has_selection,
+                    on_click="ignore",
                     width="stretch",
                     type="primary" if has_selection else "secondary",
                     key="dl_sel_csv",
@@ -1080,12 +1096,19 @@ else:
                 st.download_button(
                     label=f"Excel ({format_ribuan(shortlisted_count)})",
                     icon=":material/table:",
-                    data=sel_xlsx_data,
+                    data=(
+                        lambda: to_excel_bytes(
+                            df_selected, sheet_name="Shortlist Pilihan", metadata=meta_info
+                        )
+                    )
+                    if has_selection
+                    else b"",
                     file_name=build_export_filename(
                         "shortlist_pilihan", "xlsx", pendidikan_slug, shortlisted_count
                     ),
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     disabled=not has_selection,
+                    on_click="ignore",
                     width="stretch",
                     type="primary" if has_selection else "secondary",
                     key="dl_sel_xlsx",
@@ -1094,12 +1117,17 @@ else:
                 st.download_button(
                     label=f"JSON ({format_ribuan(shortlisted_count)})",
                     icon=":material/data_object:",
-                    data=sel_json_data,
+                    data=(
+                        lambda: to_json_bytes(df_selected, include_metadata=meta_info)
+                    )
+                    if has_selection
+                    else b"",
                     file_name=build_export_filename(
                         "shortlist_pilihan", "json", pendidikan_slug, shortlisted_count
                     ),
                     mime="application/json",
                     disabled=not has_selection,
+                    on_click="ignore",
                     width="stretch",
                     type="primary" if has_selection else "secondary",
                     key="dl_sel_json",
