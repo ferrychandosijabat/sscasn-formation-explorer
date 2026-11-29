@@ -241,7 +241,20 @@ def render_formation_detail_card(row: pd.Series, item_number: int | None = None)
             f":material/payments: **Estimasi Gaji:** {gaji_str} &nbsp;|&nbsp; "
             f":material/schedule: **Usia:** {row.get('Rentang Usia', '-')}"
         )
-        st.markdown(f":material/school: **Kualifikasi Pendidikan:** `{row.get('Kualifikasi Pendidikan', '-')}`")
+        raw_pend = str(row.get("Kualifikasi Pendidikan", "-")).strip()
+        pend_items = [p.strip() for p in re.split(r"\s*[|/]\s*", raw_pend) if p.strip()]
+        if len(pend_items) > 3 or len(raw_pend) > 120:
+            preview_items = " • ".join(f"`{p}`" for p in pend_items[:3]) if len(pend_items) > 1 else f"`{raw_pend[:95]}...`"
+            extra_count = max(len(pend_items) - 3, 0)
+            extra_badge = f" &nbsp; :blue-badge[+{extra_count} jurusan lainnya]" if extra_count > 0 else ""
+            st.markdown(f":material/school: **Kualifikasi Pendidikan:** {preview_items}{extra_badge}")
+            with st.expander(
+                f"Lihat seluruh kualifikasi pendidikan ({len(pend_items)} jurusan)",
+                expanded=False,
+            ):
+                st.markdown("\n".join(f"{idx_p}. `{p}`" for idx_p, p in enumerate(pend_items, start=1)))
+        else:
+            st.markdown(f":material/school: **Kualifikasi Pendidikan:** `{raw_pend}`")
 
         with st.container(horizontal=True):
             st.link_button(
