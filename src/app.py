@@ -352,11 +352,11 @@ with st.sidebar:
     pendidikan_input = st.text_input(
         "Kualifikasi pendidikan",
         value="",
-        placeholder="Contoh: S-1 FISIKA, S-1 ILMU KOMPUTER",
+        placeholder="Contoh: S-1 FISIKA, S-1 ANTROPOLOGI SOSIAL",
         key="input_pendidikan_v2",
         on_change=_clear_pendidikan_candidates,
         help=(
-            "Ketik nama jurusan/kualifikasi pendidikan (misal 'S-1 FISIKA', 'S-1 ILMU KOMPUTER', "
+            "Ketik nama jurusan/kualifikasi pendidikan (misal 'S-1 FISIKA', 'S-1 ANTROPOLOGI SOSIAL', "
             "'D-III KEPERAWATAN'), kosongkan untuk menampilkan semua jurusan, atau isi kode referensi BKN."
         ),
     )
@@ -373,8 +373,8 @@ with st.sidebar:
     with col_preset_info:
         with st.popover("Contoh", icon=":material/help:", width="stretch"):
             st.markdown("**Contoh format input pendidikan:**")
-            for sample_name, sample_code in list(COMMON_PENDIDIKAN_PRESETS.items())[:10]:
-                st.caption(f"• `{sample_name}` (`{sample_code}`)")
+            for sample_name in list(COMMON_PENDIDIKAN_PRESETS.keys())[:10]:
+                st.caption(f"• `{sample_name}`")
 
     with st.expander(":material/tune: Pengaturan lanjutan & API", expanded=False):
         demo_mode = st.toggle(
@@ -437,7 +437,7 @@ with st.sidebar:
     if check_ref_clicked:
         if not pendidikan_input.strip():
             st.info(
-                "Ketik kata kunci jurusan terlebih dahulu (misal `FISIKA` atau `KOMPUTER`), lalu klik **Cek kode**.",
+                "Ketik kata kunci jurusan terlebih dahulu (misal `FISIKA` atau `ANTROPOLOGI`), lalu klik **Cek kode**.",
                 title="Input masih kosong",
             )
         else:
@@ -450,7 +450,7 @@ with st.sidebar:
                 st.session_state["pendidikan_candidates"] = matches
                 if not matches:
                     st.warning(
-                        "Coba gunakan kata kunci yang lebih umum (misal `FISIKA` atau `KOMPUTER`).",
+                        "Coba gunakan kata kunci yang lebih umum (misal `FISIKA` atau `ANTROPOLOGI`).",
                         title="Jurusan tidak ditemukan",
                     )
 
@@ -630,7 +630,7 @@ meta_info: Dict[str, Any] = st.session_state.get("search_meta", {})
 if df_master is None:
     st.info(
         "Silakan isi **Kualifikasi pendidikan** di panel sebelah kiri "
-        "(contoh: `S-1 ILMU KOMPUTER` atau `S-1 FISIKA`) lalu klik tombol **Cari & tarik data formasi**.\n\n"
+        "(contoh: `S-1 FISIKA` atau `S-1 ANTROPOLOGI SOSIAL`) lalu klik tombol **Cari & tarik data formasi**.\n\n"
         "Apabila server BKN sedang tutup/maintenance, aktifkan **Gunakan mode simulasi (demo offline)** "
         "pada **Pengaturan lanjutan & API** di sidebar untuk mencoba fitur tabel interaktif & ekspor.",
         title="Belum ada data formasi dimuat",

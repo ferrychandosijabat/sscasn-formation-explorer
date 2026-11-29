@@ -961,7 +961,7 @@ def _fetch_demo_formations(
     progress_callback: Optional[ProgressCallback] = None,
 ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     """Menghasilkan dataset simulasi CASN realistis lengkap dengan simulasi progres paginasi."""
-    label_pend = pendidikan_query.strip().upper() or "S-1 ILMU KOMPUTER | S-1 FISIKA"
+    label_pend = pendidikan_query.strip().upper() or "S-1 FISIKA | S-1 ANTROPOLOGI SOSIAL"
 
     sample_templates = [
         ("Badan Riset dan Inovasi Nasional (BRIN)", "CPNS", "UMUM", "PENELITI AHLI PERTAMA", "BRIN | KST Cisitu Bandung", 6, 18, 8500000, 14200000, "1"),

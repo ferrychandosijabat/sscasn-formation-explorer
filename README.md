@@ -7,7 +7,7 @@ Aplikasi web lokal berbasis **Streamlit** untuk mencari, menyaring ulang secara 
 ## ✨ Fitur Utama
 
 1. **Panel Pencarian Dinamis (Sidebar):**
-   - Mendukung pencarian bebas berdasarkan **Kualifikasi Pendidikan** (misal: `S-1 FISIKA`, `S-1 ILMU KOMPUTER`, `S-1 AKUNTANSI`, atau langsung kode referensi numerik BKN) lengkap dengan tombol **🔎 Cek Kode** untuk mengambil daftar referensi resmi dari API BKN.
+   - Mendukung pencarian bebas berdasarkan **Kualifikasi Pendidikan** (misal: `S-1 FISIKA`, `S-1 ANTROPOLOGI SOSIAL`, `S-1 AKUNTANSI`, atau langsung kode referensi numerik BKN) lengkap dengan tombol **🔎 Cek Kode** untuk mengambil daftar referensi resmi dari API BKN.
    - Filter tambahan opsional: **Jenis Pengadaan** (`CPNS`, `PPPK Guru`, `PPPK Teknis`, `PPPK Tenaga Kesehatan`), **Jenis Formasi** (`Umum`, `Cumlaude`, `Disabilitas`, `Putra/Putri Papua`, dll.), **Nama Instansi**, dan **Nama Jabatan**.
 2. **Polite API Pagination Engine (`src/fetcher.py`):**
    - Menarik seluruh halaman hasil pencarian secara otomatis dengan indikator progres halaman *real-time* (`st.status` & `st.progress`).
