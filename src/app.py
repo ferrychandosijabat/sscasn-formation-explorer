@@ -230,6 +230,28 @@ st.html(
         margin: 0 !important;
         padding: 0 !important;
     }
+    [class*="st-key-quick_preset_row_"] {
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        width: 100% !important;
+    }
+    [class*="st-key-btn_quick_sidebar_"] {
+        flex: 1 1 0% !important;
+        min-width: 0 !important;
+    }
+    [class*="st-key-btn_del_quick_sidebar_"] {
+        flex: 0 0 auto !important;
+        width: auto !important;
+    }
+    [class*="st-key-btn_del_quick_sidebar_"] button {
+        width: 2.15rem !important;
+        min-width: 2.15rem !important;
+        max-width: 2.15rem !important;
+        height: 2.15rem !important;
+        min-height: 2.15rem !important;
+        padding: 0 !important;
+        border-radius: 0.45rem !important;
+    }
     @media (max-width: 640px) {
         .st-key-explore_kpi_grid [data-testid="stGridCell"] {
             padding: 0.75rem 0.85rem 0.8rem 0.85rem !important;
@@ -496,8 +518,10 @@ def _on_presets_ls_change() -> None:
         if isinstance(comp_val, dict)
         else getattr(comp_val, "raw_json", "[]")
     )
-    st.session_state["user_quick_presets"] = _parse_presets_json(raw)
+    parsed = _parse_presets_json(raw)
+    st.session_state["user_quick_presets"] = parsed
     st.session_state["_presets_hydrated"] = True
+    st.session_state["chk_save_quick_preset"] = len(parsed) < MAX_QUICK_PRESETS
 
 
 def _apply_quick_preset(preset: Dict[str, str]) -> None:
@@ -511,7 +535,9 @@ def _apply_quick_preset(preset: Dict[str, str]) -> None:
     )
     st.session_state["input_instansi"] = preset.get("instansi") or None
     st.session_state["input_jabatan"] = preset.get("jabatan") or None
-    st.session_state["chk_save_quick_preset"] = False
+    st.session_state["chk_save_quick_preset"] = (
+        len(st.session_state.get("user_quick_presets", [])) < MAX_QUICK_PRESETS
+    )
     st.session_state["_auto_trigger_search"] = True
 
 
@@ -523,6 +549,7 @@ def _delete_quick_preset(idx: int) -> None:
         st.session_state["user_quick_presets"] = presets
         st.session_state["_presets_hydrated"] = True
         st.session_state["_presets_dirty_write"] = True
+        st.session_state["chk_save_quick_preset"] = len(presets) < MAX_QUICK_PRESETS
         st.session_state["_pending_preset_toast"] = "Pintasan 1-Klik dihapus dari browser Anda."
 
 
@@ -530,7 +557,6 @@ def _on_search_submit_click() -> None:
     """Menyimpan filter aktif sebagai Pintasan 1-Klik bila checkbox dicentang saat klik Cari."""
     if not st.session_state.get("chk_save_quick_preset", False):
         return
-    st.session_state["chk_save_quick_preset"] = False
 
     pend = str(st.session_state.get("select_pendidikan_v3") or "").strip()
     pengadaan = str(
@@ -545,20 +571,17 @@ def _on_search_submit_click() -> None:
     entry = _build_quick_preset_dict(pend, pengadaan, formasi, instansi, jabatan)
     presets = list(st.session_state.get("user_quick_presets", []))
     if any(p.get("id") == entry["id"] for p in presets):
-        st.session_state["_pending_preset_toast"] = (
-            "Pintasan 1-Klik ini sudah ada di daftar Anda."
-        )
+        st.session_state["chk_save_quick_preset"] = len(presets) < MAX_QUICK_PRESETS
         return
     if len(presets) >= MAX_QUICK_PRESETS:
-        st.session_state["_pending_preset_toast"] = (
-            f"Maksimal {MAX_QUICK_PRESETS} Pintasan 1-Klik. Hapus salah satu terlebih dahulu."
-        )
+        st.session_state["chk_save_quick_preset"] = False
         return
 
     presets.append(entry)
     st.session_state["user_quick_presets"] = presets
     st.session_state["_presets_hydrated"] = True
     st.session_state["_presets_dirty_write"] = True
+    st.session_state["chk_save_quick_preset"] = len(presets) < MAX_QUICK_PRESETS
     st.session_state["_pending_preset_toast"] = (
         f"Disimpan ke Pintasan 1-Klik ({len(presets)}/{MAX_QUICK_PRESETS})!"
     )
@@ -1342,10 +1365,13 @@ with st.sidebar:
         )
     else:
         for idx_q, preset_item in enumerate(user_presets):
-            q_col_btn, q_col_del = st.columns(
-                [5.2, 1.0], gap="xxsmall", vertical_alignment="center", wrap=False
-            )
-            with q_col_btn:
+            with st.container(
+                horizontal=True,
+                gap="xxsmall",
+                vertical_alignment="center",
+                wrap=False,
+                key=f"quick_preset_row_{idx_q}",
+            ):
                 st.button(
                     preset_item["label"],
                     icon=":material/rocket_launch:",
@@ -1357,12 +1383,11 @@ with st.sidebar:
                     args=(preset_item,),
                     help=f"Klik 1x untuk langsung mencari: {preset_item['label']}",
                 )
-            with q_col_del:
                 st.button(
                     ":material/delete:",
                     type="secondary",
                     key=f"btn_del_quick_sidebar_{idx_q}",
-                    width="stretch",
+                    width="content",
                     on_click=_delete_quick_preset,
                     args=(idx_q,),
                     help="Hapus pintasan 1-klik ini",
@@ -1449,7 +1474,7 @@ with st.sidebar:
     presets_is_full = presets_count_now >= MAX_QUICK_PRESETS
     st.checkbox(
         f"Simpan sebagai Pintasan 1-Klik ({presets_count_now}/{MAX_QUICK_PRESETS})",
-        value=False,
+        value=not presets_is_full,
         key="chk_save_quick_preset",
         disabled=presets_is_full,
         on_change="ignore",
