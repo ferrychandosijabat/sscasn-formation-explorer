@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Dict, List
 
 # Versi skema modul internal untuk mencegah cache modul basi saat hot-reload di Streamlit Cloud
-MODULE_SCHEMA_VERSION: str = "2026.12"
+MODULE_SCHEMA_VERSION: str = "2026.13"
 
 # ============================================================================
 # 1. KONFIGURASI ENDPOINT API SSCASN BKN (LIVE 2026)
@@ -113,7 +113,7 @@ COMMON_PENDIDIKAN_PRESETS: Dict[str, str] = {
     "S-1 MANAJEMEN": "5100170",
     "S-1 PSIKOLOGI": "5100917",
     "S-1 SEMUA JURUSAN": "SEMUA",
-    "SLTA/SMA SEDERAJAT": "3000006",
+    "SLTA SEDERAJAT": "3000006",
 }
 
 # ============================================================================

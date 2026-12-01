@@ -85,11 +85,11 @@ def _import_local_module(
         return mod
 
 
-_TARGET_SCHEMA_VERSION = "2026.12"
+_TARGET_SCHEMA_VERSION = "2026.13"
 _cfg_mod = _import_local_module("config", expected_version=_TARGET_SCHEMA_VERSION)
 _exp_mod = _import_local_module("exporter", required_attr="to_excel_bytes")
 _fch_mod = _import_local_module(
-    "fetcher", required_attr="get_event_dataset_summary"
+    "fetcher", required_attr="canonicalize_pendidikan_label"
 )
 
 ALL_EVENTS_ID = getattr(_cfg_mod, "ALL_EVENTS_ID", "__ALL__")
@@ -1364,8 +1364,14 @@ def load_available_events(spf_url: str, is_demo: bool) -> List[Dict[str, str]]:
 
 
 @st.cache_data(ttl=900, show_spinner=False, max_entries=16)
-def load_pendidikan_dropdown_options(spf_url: str, is_demo: bool, event_id: str = "") -> List[str]:
+def load_pendidikan_dropdown_options(
+    spf_url: str,
+    is_demo: bool,
+    event_id: str = "",
+    schema_ver: str = _TARGET_SCHEMA_VERSION,
+) -> List[str]:
     """Memuat daftar jurusan resmi BKN 2026 untuk dropdown autocomplete tanpa klik tombol Cek kode."""
+    _ = schema_ver
     if is_demo:
         return sorted(COMMON_PENDIDIKAN_PRESETS.keys())
     return get_available_pendidikan_options(spf_url=spf_url, event_id=event_id)

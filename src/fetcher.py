@@ -328,6 +328,19 @@ def _normalize_space_upper(text: str) -> str:
     return re.sub(r"\s+", " ", text.strip().upper())
 
 
+def _is_slta_family_token(norm_tok: str) -> bool:
+    """Mendeteksi seluruh varian kualifikasi tingkat SLTA (`SLTA`, `SLTA IPA`, `SLTA/SMA SEDERAJAT`, `SLTA SEDERAJAT`)."""
+    return norm_tok == "SLTA" or norm_tok.startswith("SLTA ") or norm_tok.startswith("SLTA/")
+
+
+def canonicalize_pendidikan_label(text: str) -> str:
+    """Menyatukan seluruh varian `SLTA` menjadi satu label kanonis `SLTA SEDERAJAT`."""
+    norm = _normalize_space_upper(text)
+    if _is_slta_family_token(norm):
+        return "SLTA SEDERAJAT"
+    return norm
+
+
 def _split_jenjang_jurusan(text: str) -> Tuple[str, str]:
     norm = _normalize_space_upper(text)
     if " " not in norm:
@@ -347,7 +360,7 @@ def matches_pendidikan_2026(row_pendidikan: str, user_query: str) -> bool:
     2. Jika pengguna hanya mengetik kata kunci tanpa jenjang (misal `FISIKA`), barulah melakukan
        pencarian kata kunci lintas jenjang.
     """
-    clean_query = _normalize_space_upper(re.sub(r"\[\w+\]\s*$", "", user_query))
+    clean_query = canonicalize_pendidikan_label(re.sub(r"\[\w+\]\s*$", "", user_query))
     if not clean_query or clean_query in ("SEMUA", "SEMUA KUALIFIKASI", "SEMUA KUALIFIKASI PENDIDIKAN"):
         return True
 
@@ -359,7 +372,7 @@ def matches_pendidikan_2026(row_pendidikan: str, user_query: str) -> bool:
 
     tokens = _split_pendidikan_tokens(row_pendidikan)
     for tok in tokens:
-        norm_tok = _normalize_space_upper(tok)
+        norm_tok = canonicalize_pendidikan_label(tok)
         if norm_tok == clean_query:
             return True
 
@@ -495,7 +508,7 @@ def _fetch_single_spf_url_cached(
             s_pend = str(raw_pend)
             if s_pend and s_pend != "-":
                 for tok in _split_pendidikan_tokens(s_pend):
-                    norm_tok = _normalize_space_upper(tok)
+                    norm_tok = canonicalize_pendidikan_label(tok)
                     if norm_tok:
                         seen_tokens.add(norm_tok)
 
@@ -936,7 +949,7 @@ def resolve_pendidikan_code(
     if matches:
         return matches[0]["kode"], matches[0]["nama"]
 
-    upper = cleaned.upper()
+    upper = canonicalize_pendidikan_label(cleaned)
     if upper in COMMON_PENDIDIKAN_PRESETS:
         return COMMON_PENDIDIKAN_PRESETS[upper], upper
 
@@ -1368,7 +1381,11 @@ def fetch_formations_paginated(
                 )
             )
 
-        clean_pend_label = re.sub(r"\[\w+\]\s*$", "", pendidikan_query).strip() or "Semua Kualifikasi Pendidikan"
+        raw_pend = re.sub(r"\[\w+\]\s*$", "", pendidikan_query).strip()
+        if _is_slta_family_token(_normalize_space_upper(raw_pend)):
+            clean_pend_label = "SLTA SEDERAJAT"
+        else:
+            clean_pend_label = raw_pend or "Semua Kualifikasi Pendidikan"
         df_filtered = apply_post_fetch_filters(
             df=df_all,
             pendidikan_query=clean_pend_label if clean_pend_label != "Semua Kualifikasi Pendidikan" else "",
