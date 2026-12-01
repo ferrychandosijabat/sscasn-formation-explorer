@@ -1465,10 +1465,10 @@ def _render_national_progress_banner(
             )
         )
         if compare_to_national:
-            raw_pct = (total_kuota / target) * 100.0
+            raw_pct = (total_rows / target) * 100.0
             pct_str = f"{raw_pct:.1f}".replace(".", ",")
             right_badge = (
-                f":green-badge[:material/trending_up: {pct_str}% dari {format_ribuan(target)}]"
+                f":green-badge[:material/trending_up: {pct_str}% dari {format_ribuan(target)} Formasi]"
             )
         elif is_demo:
             right_badge = ":orange-badge[:material/science: Data Simulasi]"
@@ -1488,23 +1488,22 @@ def _render_national_progress_banner(
             st.markdown(right_badge)
 
         if compare_to_national:
-            bar_val = min(max(total_kuota / target, 0.0), 1.0)
-            if total_kuota <= target:
-                remaining = target - total_kuota
+            bar_val = min(max(total_rows / target, 0.0), 1.0)
+            if total_rows <= target:
+                remaining = target - total_rows
                 progress_text = (
-                    f"**{format_ribuan(total_kuota)}** dari **{format_ribuan(target)}** kuota formasi "
-                    f"sudah masuk (**{pct_str}%**) — sisa **{format_ribuan(remaining)}** kuota belum tayang"
+                    f"**{format_ribuan(total_rows)} Formasi** dari **{format_ribuan(target)} Formasi** "
+                    f"(**{pct_str}%**) — sisa **{format_ribuan(remaining)}** formasi"
                 )
             else:
-                excess = total_kuota - target
+                excess = total_rows - target
                 progress_text = (
-                    f"**{format_ribuan(total_kuota)}** dari **{format_ribuan(target)}** kuota formasi "
-                    f"sudah masuk (**{pct_str}%** — +{format_ribuan(excess)} di atas target awal)"
+                    f"**{format_ribuan(total_rows)} Formasi** dari **{format_ribuan(target)} Formasi** "
+                    f"(**{pct_str}%** — +{format_ribuan(excess)} di atas target awal)"
                 )
             st.progress(bar_val, text=progress_text)
             st.caption(
-                f":material/list_alt: **{format_ribuan(total_rows)} baris/entri formasi** "
-                f"(sesuai tampilan portal SSCASN) &nbsp;•&nbsp; "
+                f":material/groups: **Total kuota/kursi masuk: {format_ribuan(total_kuota)} kursi** &nbsp;•&nbsp; "
                 f":material/apartment: **{format_ribuan(total_instansi)} instansi** tayang &nbsp;•&nbsp; "
                 f":material/work: **{format_ribuan(total_jabatan)} jabatan** &nbsp;•&nbsp; "
                 "*Sinkron otomatis tiap 15 menit dari API BKN*"
@@ -1515,12 +1514,12 @@ def _render_national_progress_banner(
                 if is_demo
                 else (
                     f" &nbsp;•&nbsp; *Pilih **Seleksi CASN Nasional 2026** atau **Semua Event Seleksi** "
-                    f"untuk progres terhadap target nasional {format_ribuan(target)}*"
+                    f"untuk progres terhadap target nasional {format_ribuan(target)} Formasi*"
                 )
             )
             st.caption(
-                f":material/groups: **{format_ribuan(total_kuota)} kuota/kursi** &nbsp;•&nbsp; "
-                f":material/list_alt: **{format_ribuan(total_rows)} baris/entri formasi** &nbsp;•&nbsp; "
+                f":material/list_alt: **{format_ribuan(total_rows)} Formasi** &nbsp;•&nbsp; "
+                f":material/groups: **Total kuota/kursi masuk: {format_ribuan(total_kuota)} kursi** &nbsp;•&nbsp; "
                 f":material/apartment: **{format_ribuan(total_instansi)} instansi** tayang &nbsp;•&nbsp; "
                 f":material/work: **{format_ribuan(total_jabatan)} jabatan**{extra_note}"
             )
