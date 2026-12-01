@@ -69,6 +69,7 @@ JENIS_PENGADAAN_OPTIONS = _cfg.JENIS_PENGADAAN_OPTIONS
 MAX_DELAY_SECONDS = _cfg.MAX_DELAY_SECONDS
 MAX_RETRIES = _cfg.MAX_RETRIES
 MIN_DELAY_SECONDS = _cfg.MIN_DELAY_SECONDS
+NATIONAL_TARGET_FORMATIONS = getattr(_cfg, "NATIONAL_TARGET_FORMATIONS", 154_052)
 PORTAL_BASE_URL = _cfg.PORTAL_BASE_URL
 REQUEST_TIMEOUT_SECONDS = _cfg.REQUEST_TIMEOUT_SECONDS
 TINGKAT_PENDIDIKAN_MAP = _cfg.TINGKAT_PENDIDIKAN_MAP
@@ -112,9 +113,68 @@ ProgressCallback = Callable[[PaginationProgress], None]
 # Cache hemat memori untuk endpoint bulk 2026: menyimpan (timestamp, DataFrame ternormalisasi, daftar unik jurusan)
 _BULK_DF_CACHE: Dict[str, Tuple[float, pd.DataFrame, List[str]]] = {}
 _BULK_TEXT_OPTIONS_CACHE: Dict[str, Tuple[float, List[str], List[str]]] = {}
+_BULK_SUMMARY_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _EVENTS_CACHE: Dict[str, Tuple[float, List[Dict[str, str]]]] = {}
 _CACHE_LOCK = threading.Lock()
 _LAST_FORCE_REFRESH_TS: float = 0.0
+
+
+def _compute_dataframe_summary(df: pd.DataFrame) -> Dict[str, Any]:
+    """Menghitung ringkasan baris formasi, total kuota, instansi, jabatan, & rincian pengadaan."""
+    if df.empty:
+        return {
+            "total_rows": 0,
+            "total_kuota": 0,
+            "total_instansi": 0,
+            "total_jabatan": 0,
+            "pengadaan_kuota": {},
+        }
+
+    total_rows = int(len(df))
+    total_kuota = (
+        int(pd.to_numeric(df["Kuota Formasi"], errors="coerce").fillna(0).sum())
+        if "Kuota Formasi" in df.columns
+        else 0
+    )
+    total_instansi = (
+        len(
+            {
+                str(v).strip()
+                for v in df["Instansi"].dropna().unique()
+                if str(v).strip() and str(v).strip() != "-"
+            }
+        )
+        if "Instansi" in df.columns
+        else 0
+    )
+    total_jabatan = (
+        len(
+            {
+                str(v).strip()
+                for v in df["Jabatan"].dropna().unique()
+                if str(v).strip() and str(v).strip() != "-"
+            }
+        )
+        if "Jabatan" in df.columns
+        else 0
+    )
+
+    pengadaan_kuota: Dict[str, int] = {}
+    if "Jenis Pengadaan" in df.columns and "Kuota Formasi" in df.columns:
+        kuota_num = pd.to_numeric(df["Kuota Formasi"], errors="coerce").fillna(0)
+        grouped = kuota_num.groupby(df["Jenis Pengadaan"].fillna("").astype(str).str.strip()).sum()
+        for k, v in grouped.items():
+            clean_k = str(k).strip()
+            if clean_k and clean_k != "-":
+                pengadaan_kuota[clean_k] = int(v)
+
+    return {
+        "total_rows": total_rows,
+        "total_kuota": total_kuota,
+        "total_instansi": total_instansi,
+        "total_jabatan": total_jabatan,
+        "pengadaan_kuota": pengadaan_kuota,
+    }
 
 
 def validate_bkn_api_url(url: str) -> str:
@@ -426,6 +486,7 @@ def _fetch_single_spf_url_cached(
         records = [r for r in raw_data if isinstance(r, dict)]
 
     df_normalized = normalize_formations_dataframe(raw_records=records, spf_url=validated_url)
+    summary_dict = _compute_dataframe_summary(df_normalized)
 
     # Ekstrak satu kali seluruh token unik kualifikasi pendidikan, instansi, dan jabatan
     seen_tokens: set[str] = set()
@@ -472,6 +533,7 @@ def _fetch_single_spf_url_cached(
         now_after = time.time()
         _BULK_DF_CACHE[validated_url] = (now_after, df_normalized, sorted_tokens)
         _BULK_TEXT_OPTIONS_CACHE[validated_url] = (now_after, sorted_instansi, sorted_jabatan)
+        _BULK_SUMMARY_CACHE[validated_url] = (now_after, summary_dict)
         if force_refresh:
             _LAST_FORCE_REFRESH_TS = now_after
 
@@ -553,15 +615,120 @@ def _fetch_bulk_2026_dataframe(
         merged_jab.update(jab_ev)
 
     df_combined = pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame(columns=DISPLAY_COLUMNS)
+    combined_summary = _compute_dataframe_summary(df_combined)
     cache_key_all = f"{validated_url.rstrip('/')}::{ALL_EVENTS_ID}"
     with _CACHE_LOCK:
+        now_combined = time.time()
         _BULK_TEXT_OPTIONS_CACHE[cache_key_all] = (
-            time.time(),
+            now_combined,
             sorted(merged_inst),
             sorted(merged_jab),
         )
+        _BULK_SUMMARY_CACHE[cache_key_all] = (now_combined, combined_summary)
 
     return df_combined, sorted(merged_tokens), all_from_cache
+
+
+def get_event_dataset_summary(
+    spf_url: str = DEFAULT_SPF_URL,
+    event_id: str = "",
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    """
+    Mengambil ringkasan jumlah baris formasi, total kuota, instansi, dan jabatan yang sudah masuk
+    pada API BKN 2026 untuk event terpilih (memanfaatkan cache 15 menit tanpa panggilan ekstra).
+    """
+    fallback: Dict[str, Any] = {
+        "available": False,
+        "total_rows": 0,
+        "total_kuota": 0,
+        "total_instansi": 0,
+        "total_jabatan": 0,
+        "pengadaan_kuota": {},
+        "target_national": NATIONAL_TARGET_FORMATIONS,
+        "updated_at": 0.0,
+    }
+    if not _is_bulk_rekrutmen_endpoint(spf_url):
+        return fallback
+    try:
+        validated_url = validate_bkn_api_url(spf_url)
+        target_urls, _ = _resolve_target_spf_urls(
+            validated_url=validated_url,
+            event_id=event_id,
+            force_refresh=force_refresh,
+        )
+    except SSCASNFetchError:
+        return fallback
+
+    cache_lookup_key = (
+        f"{validated_url.rstrip('/')}::{ALL_EVENTS_ID}"
+        if event_id.strip() == ALL_EVENTS_ID
+        else target_urls[0]
+    )
+    now = time.time()
+    cooldown_active = now - _LAST_FORCE_REFRESH_TS < FORCE_REFRESH_COOLDOWN_SECONDS
+    allow_cache = (not force_refresh) or cooldown_active
+
+    with _CACHE_LOCK:
+        if allow_cache:
+            cached_summary = _BULK_SUMMARY_CACHE.get(cache_lookup_key)
+            if cached_summary is not None:
+                ts, summary_data = cached_summary
+                if now - ts < API_CACHE_TTL_SECONDS:
+                    return {
+                        **summary_data,
+                        "pengadaan_kuota": dict(summary_data.get("pengadaan_kuota", {})),
+                        "available": True,
+                        "target_national": NATIONAL_TARGET_FORMATIONS,
+                        "updated_at": ts,
+                    }
+
+            cached_df = _BULK_DF_CACHE.get(cache_lookup_key)
+            if cached_df is not None:
+                ts_df, df_cached, _ = cached_df
+                if (now - ts_df < API_CACHE_TTL_SECONDS) and (not df_cached.empty):
+                    computed = _compute_dataframe_summary(df_cached)
+                    _BULK_SUMMARY_CACHE[cache_lookup_key] = (ts_df, computed)
+                    return {
+                        **computed,
+                        "pengadaan_kuota": dict(computed.get("pengadaan_kuota", {})),
+                        "available": True,
+                        "target_national": NATIONAL_TARGET_FORMATIONS,
+                        "updated_at": ts_df,
+                    }
+
+    try:
+        df_all, _, _ = _fetch_bulk_2026_dataframe(
+            spf_url=spf_url,
+            event_id=event_id,
+            force_refresh=force_refresh,
+        )
+    except SSCASNFetchError:
+        return fallback
+
+    with _CACHE_LOCK:
+        cached_summary = _BULK_SUMMARY_CACHE.get(cache_lookup_key)
+        if cached_summary is not None:
+            ts, summary_data = cached_summary
+            return {
+                **summary_data,
+                "pengadaan_kuota": dict(summary_data.get("pengadaan_kuota", {})),
+                "available": True,
+                "target_national": NATIONAL_TARGET_FORMATIONS,
+                "updated_at": ts,
+            }
+
+    computed = _compute_dataframe_summary(df_all)
+    now_after = time.time()
+    with _CACHE_LOCK:
+        _BULK_SUMMARY_CACHE[cache_lookup_key] = (now_after, computed)
+    return {
+        **computed,
+        "pengadaan_kuota": dict(computed.get("pengadaan_kuota", {})),
+        "available": True,
+        "target_national": NATIONAL_TARGET_FORMATIONS,
+        "updated_at": now_after,
+    }
 
 
 def get_available_instansi_jabatan_options(

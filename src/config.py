@@ -8,12 +8,14 @@ from __future__ import annotations
 from typing import Dict, List
 
 # Versi skema modul internal untuk mencegah cache modul basi saat hot-reload di Streamlit Cloud
-MODULE_SCHEMA_VERSION: str = "2026.11"
+MODULE_SCHEMA_VERSION: str = "2026.12"
 
 # ============================================================================
 # 1. KONFIGURASI ENDPOINT API SSCASN BKN (LIVE 2026)
 # ============================================================================
 DEFAULT_API_YEAR: str = "2026"
+# Acuan target total alokasi kebutuhan formasi CASN/CPNS nasional 2026
+NATIONAL_TARGET_FORMATIONS: int = 154_052
 
 # Endpoint daftar event seleksi & pencarian formasi aktif pada portal https://sscasn.bkn.go.id/daftar-formasi/
 DEFAULT_EVENT_URL: str = "https://api-rekrutmen.bkn.go.id/portal/api/event"

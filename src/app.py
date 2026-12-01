@@ -85,11 +85,11 @@ def _import_local_module(
         return mod
 
 
-_TARGET_SCHEMA_VERSION = "2026.11"
+_TARGET_SCHEMA_VERSION = "2026.12"
 _cfg_mod = _import_local_module("config", expected_version=_TARGET_SCHEMA_VERSION)
 _exp_mod = _import_local_module("exporter", required_attr="to_excel_bytes")
 _fch_mod = _import_local_module(
-    "fetcher", required_attr="get_available_events"
+    "fetcher", required_attr="get_event_dataset_summary"
 )
 
 ALL_EVENTS_ID = getattr(_cfg_mod, "ALL_EVENTS_ID", "__ALL__")
@@ -102,6 +102,7 @@ JENIS_FORMASI_OPTIONS = _cfg_mod.JENIS_FORMASI_OPTIONS
 JENIS_PENGADAAN_OPTIONS = _cfg_mod.JENIS_PENGADAAN_OPTIONS
 MAX_DELAY_SECONDS = _cfg_mod.MAX_DELAY_SECONDS
 MIN_DELAY_SECONDS = _cfg_mod.MIN_DELAY_SECONDS
+NATIONAL_TARGET_FORMATIONS = getattr(_cfg_mod, "NATIONAL_TARGET_FORMATIONS", 154_052)
 STYLER_MAX_ROWS = getattr(_cfg_mod, "STYLER_MAX_ROWS", 15_000)
 
 build_export_filename = _exp_mod.build_export_filename
@@ -115,6 +116,7 @@ fetch_formations_paginated = _fch_mod.fetch_formations_paginated
 get_available_events = _fch_mod.get_available_events
 get_available_instansi_jabatan_options = _fch_mod.get_available_instansi_jabatan_options
 get_available_pendidikan_options = _fch_mod.get_available_pendidikan_options
+get_event_dataset_summary = _fch_mod.get_event_dataset_summary
 search_pendidikan_references = _fch_mod.search_pendidikan_references
 
 # ============================================================================
@@ -147,6 +149,11 @@ st.html(
     .st-key-saved_kpi_grid [data-testid="stGridCellContent"] {
         justify-content: space-between !important;
         gap: 0.25rem !important;
+    }
+    .st-key-national_progress_card {
+        background-color: var(--secondary-background-color) !important;
+        padding: 0.85rem 1.05rem !important;
+        border-radius: 0.8rem !important;
     }
     .st-key-main_nav_tabs [role="tablist"] {
         display: flex !important;
@@ -256,6 +263,9 @@ st.html(
         border-radius: 0.45rem !important;
     }
     @media (max-width: 640px) {
+        .st-key-national_progress_card {
+            padding: 0.65rem 0.78rem !important;
+        }
         .st-key-explore_kpi_grid [data-testid="stGridCell"] {
             padding: 0.75rem 0.85rem 0.8rem 0.85rem !important;
         }
@@ -1378,6 +1388,144 @@ def load_instansi_jabatan_options(
     return get_available_instansi_jabatan_options(spf_url=spf_url, event_id=event_id)
 
 
+@st.cache_data(ttl=900, show_spinner=False, max_entries=16)
+def load_event_dataset_summary(
+    spf_url: str, is_demo: bool, event_id: str = ""
+) -> Dict[str, Any]:
+    """Memuat ringkasan total kuota & baris formasi yang sudah masuk (tanpa beban API tambahan)."""
+    if is_demo:
+        demo_df, _ = fetch_formations_paginated(demo_mode=True)
+        total_kuota = (
+            int(pd.to_numeric(demo_df["Kuota Formasi"], errors="coerce").fillna(0).sum())
+            if "Kuota Formasi" in demo_df.columns
+            else 0
+        )
+        total_instansi = (
+            len(
+                {
+                    str(v).strip()
+                    for v in demo_df["Instansi"].dropna().unique()
+                    if str(v).strip() and str(v).strip() != "-"
+                }
+            )
+            if "Instansi" in demo_df.columns
+            else 0
+        )
+        total_jabatan = (
+            len(
+                {
+                    str(v).strip()
+                    for v in demo_df["Jabatan"].dropna().unique()
+                    if str(v).strip() and str(v).strip() != "-"
+                }
+            )
+            if "Jabatan" in demo_df.columns
+            else 0
+        )
+        return {
+            "available": True,
+            "demo_mode": True,
+            "total_rows": int(len(demo_df)),
+            "total_kuota": total_kuota,
+            "total_instansi": total_instansi,
+            "total_jabatan": total_jabatan,
+            "pengadaan_kuota": {},
+            "target_national": NATIONAL_TARGET_FORMATIONS,
+            "updated_at": time.time(),
+        }
+    return get_event_dataset_summary(spf_url=spf_url, event_id=event_id)
+
+
+def _render_national_progress_banner(
+    summary: Dict[str, Any], event_id: str, event_name: str, is_demo: bool
+) -> None:
+    """Menampilkan kartu progres jumlah kuota & formasi masuk terhadap target nasional 154.052."""
+    if not summary.get("available"):
+        return
+
+    total_rows = int(summary.get("total_rows", 0))
+    total_kuota = int(summary.get("total_kuota", 0))
+    total_instansi = int(summary.get("total_instansi", 0))
+    total_jabatan = int(summary.get("total_jabatan", 0))
+    target = int(summary.get("target_national") or NATIONAL_TARGET_FORMATIONS)
+    compare_to_national = (
+        (not is_demo)
+        and (event_id in ("", ALL_EVENTS_ID) or "nasional" in event_name.lower())
+        and target > 0
+    )
+
+    with st.container(border=True, key="national_progress_card"):
+        left_badge = (
+            ":orange-badge[:material/science: Mode Simulasi]"
+            if is_demo
+            else (
+                f":blue-badge[:material/event: {event_name}]"
+                if event_name
+                else ""
+            )
+        )
+        if compare_to_national:
+            raw_pct = (total_kuota / target) * 100.0
+            pct_str = f"{raw_pct:.1f}".replace(".", ",")
+            right_badge = (
+                f":green-badge[:material/trending_up: {pct_str}% dari {format_ribuan(target)}]"
+            )
+        elif is_demo:
+            right_badge = ":orange-badge[:material/science: Data Simulasi]"
+        else:
+            right_badge = ":blue-badge[:material/cloud_done: Data Live BKN]"
+
+        with st.container(
+            horizontal=True,
+            horizontal_alignment="distribute",
+            vertical_alignment="center",
+            gap="small",
+        ):
+            left_md = "**:material/monitoring: Progres Formasi Masuk SSCASN 2026**"
+            if left_badge:
+                left_md = f"{left_md} &nbsp; {left_badge}"
+            st.markdown(left_md)
+            st.markdown(right_badge)
+
+        if compare_to_national:
+            bar_val = min(max(total_kuota / target, 0.0), 1.0)
+            if total_kuota <= target:
+                remaining = target - total_kuota
+                progress_text = (
+                    f"**{format_ribuan(total_kuota)}** dari **{format_ribuan(target)}** kuota formasi "
+                    f"sudah masuk (**{pct_str}%**) — sisa **{format_ribuan(remaining)}** kuota belum tayang"
+                )
+            else:
+                excess = total_kuota - target
+                progress_text = (
+                    f"**{format_ribuan(total_kuota)}** dari **{format_ribuan(target)}** kuota formasi "
+                    f"sudah masuk (**{pct_str}%** — +{format_ribuan(excess)} di atas target awal)"
+                )
+            st.progress(bar_val, text=progress_text)
+            st.caption(
+                f":material/list_alt: **{format_ribuan(total_rows)} baris/entri formasi** "
+                f"(sesuai tampilan portal SSCASN) &nbsp;•&nbsp; "
+                f":material/apartment: **{format_ribuan(total_instansi)} instansi** tayang &nbsp;•&nbsp; "
+                f":material/work: **{format_ribuan(total_jabatan)} jabatan** &nbsp;•&nbsp; "
+                "*Sinkron otomatis tiap 15 menit dari API BKN*"
+            )
+        else:
+            extra_note = (
+                ""
+                if is_demo
+                else (
+                    f" &nbsp;•&nbsp; *Pilih **Seleksi CASN Nasional 2026** atau **Semua Event Seleksi** "
+                    f"untuk progres terhadap target nasional {format_ribuan(target)}*"
+                )
+            )
+            st.caption(
+                f":material/groups: **{format_ribuan(total_kuota)} kuota/kursi** &nbsp;•&nbsp; "
+                f":material/list_alt: **{format_ribuan(total_rows)} baris/entri formasi** &nbsp;•&nbsp; "
+                f":material/apartment: **{format_ribuan(total_instansi)} instansi** tayang &nbsp;•&nbsp; "
+                f":material/work: **{format_ribuan(total_jabatan)} jabatan**{extra_note}"
+            )
+
+
 # ============================================================================
 # 4. SIDEBAR: PANEL KONTROL PENCARIAN DINAMIS (FR-1 & NFR-2)
 # ============================================================================
@@ -1641,6 +1789,7 @@ st.caption(
     "Eksplorasi seluruh data formasi CASN / CPNS / PPPK lintas halaman dalam satu tabel interaktif, "
     "saring secara instan di sisi klien, centang formasi incaran (shortlist), dan unduh ke CSV, Excel (.xlsx), atau JSON."
 )
+national_progress_slot = st.container()
 
 auto_triggered = bool(st.session_state.pop("_auto_trigger_search", False))
 if search_submitted or auto_triggered:
@@ -1719,6 +1868,8 @@ if search_submitted or auto_triggered:
                 st.session_state["df_formations"] = df_result
                 st.session_state["search_meta"] = meta_result
                 st.session_state["table_version"] += 1
+                if force_refresh_api and not meta_result.get("demo_mode"):
+                    load_event_dataset_summary.clear()
                 _request_tab_jump("explore")
 
                 # Sinkronkan parameter ke URL agar tahan refresh (F5) & bisa di-bookmark 1-sentuh
@@ -1811,6 +1962,19 @@ if search_submitted or auto_triggered:
 # ============================================================================
 # 6. AREA EKSPLORASI INTERAKTIF, KPI, TABEL CHECKBOX, & DUAL EXPORT
 # ============================================================================
+dataset_summary = load_event_dataset_summary(
+    spf_url=active_spf_for_opts,
+    is_demo=active_demo_for_opts,
+    event_id=selected_event_id,
+)
+with national_progress_slot:
+    _render_national_progress_banner(
+        dataset_summary,
+        selected_event_id,
+        selected_event_name,
+        active_demo_for_opts,
+    )
+
 collapse_seq = int(st.session_state.get("_collapse_sidebar_seq", 0))
 if collapse_seq != int(st.session_state.get("_last_collapsed_seq", 0)):
     st.session_state["_last_collapsed_seq"] = collapse_seq
