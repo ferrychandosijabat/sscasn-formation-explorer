@@ -364,7 +364,7 @@ DEFAULT_VISIBLE_TABLE_COLUMNS: List[str] = [
 ]
 
 
-MAX_QUICK_PRESETS: int = 2
+MAX_QUICK_PRESETS: int = 3
 
 _PRESETS_LS_COMPONENT = getattr(sys, "_sscasn_presets_ls_comp_v1", None)
 if _PRESETS_LS_COMPONENT is None:
@@ -503,7 +503,7 @@ def _build_quick_preset_dict(
 
 
 def _parse_presets_json(raw_json: Any) -> List[Dict[str, str]]:
-    """Mem-parsing JSON Pintasan 1-Klik dari localStorage secara aman dan tervalidasi (maks 2)."""
+    """Mem-parsing JSON Pintasan 1-Klik dari localStorage secara aman dan tervalidasi (maks 3)."""
     if not raw_json:
         return []
     try:
@@ -1465,10 +1465,10 @@ def _render_national_progress_banner(
             )
         )
         if compare_to_national:
-            raw_pct = (total_rows / target) * 100.0
+            raw_pct = (total_kuota / target) * 100.0
             pct_str = f"{raw_pct:.1f}".replace(".", ",")
             right_badge = (
-                f":green-badge[:material/trending_up: {pct_str}% dari {format_ribuan(target)} Formasi]"
+                f":green-badge[:material/trending_up: {pct_str}% dari {format_ribuan(target)}]"
             )
         elif is_demo:
             right_badge = ":orange-badge[:material/science: Data Simulasi]"
@@ -1488,22 +1488,23 @@ def _render_national_progress_banner(
             st.markdown(right_badge)
 
         if compare_to_national:
-            bar_val = min(max(total_rows / target, 0.0), 1.0)
-            if total_rows <= target:
-                remaining = target - total_rows
+            bar_val = min(max(total_kuota / target, 0.0), 1.0)
+            if total_kuota <= target:
+                remaining = target - total_kuota
                 progress_text = (
-                    f"**{format_ribuan(total_rows)} Formasi** dari **{format_ribuan(target)} Formasi** "
-                    f"(**{pct_str}%**) — sisa **{format_ribuan(remaining)}** formasi"
+                    f"**{format_ribuan(total_kuota)}** dari **{format_ribuan(target)}** kuota formasi "
+                    f"sudah masuk (**{pct_str}%**) — sisa **{format_ribuan(remaining)}** kuota belum tayang"
                 )
             else:
-                excess = total_rows - target
+                excess = total_kuota - target
                 progress_text = (
-                    f"**{format_ribuan(total_rows)} Formasi** dari **{format_ribuan(target)} Formasi** "
-                    f"(**{pct_str}%** — +{format_ribuan(excess)} di atas target awal)"
+                    f"**{format_ribuan(total_kuota)}** dari **{format_ribuan(target)}** kuota formasi "
+                    f"sudah masuk (**{pct_str}%** — +{format_ribuan(excess)} di atas target awal)"
                 )
             st.progress(bar_val, text=progress_text)
             st.caption(
-                f":material/groups: **Total kuota/kursi masuk: {format_ribuan(total_kuota)} kursi** &nbsp;•&nbsp; "
+                f":material/list_alt: **{format_ribuan(total_rows)} baris/entri formasi** "
+                f"(sesuai tampilan portal SSCASN) &nbsp;•&nbsp; "
                 f":material/apartment: **{format_ribuan(total_instansi)} instansi** tayang &nbsp;•&nbsp; "
                 f":material/work: **{format_ribuan(total_jabatan)} jabatan** &nbsp;•&nbsp; "
                 "*Sinkron otomatis tiap 15 menit dari API BKN*"
@@ -1514,12 +1515,12 @@ def _render_national_progress_banner(
                 if is_demo
                 else (
                     f" &nbsp;•&nbsp; *Pilih **Seleksi CASN Nasional 2026** atau **Semua Event Seleksi** "
-                    f"untuk progres terhadap target nasional {format_ribuan(target)} Formasi*"
+                    f"untuk progres terhadap target nasional {format_ribuan(target)}*"
                 )
             )
             st.caption(
-                f":material/list_alt: **{format_ribuan(total_rows)} Formasi** &nbsp;•&nbsp; "
-                f":material/groups: **Total kuota/kursi masuk: {format_ribuan(total_kuota)} kursi** &nbsp;•&nbsp; "
+                f":material/groups: **{format_ribuan(total_kuota)} kuota/kursi** &nbsp;•&nbsp; "
+                f":material/list_alt: **{format_ribuan(total_rows)} baris/entri formasi** &nbsp;•&nbsp; "
                 f":material/apartment: **{format_ribuan(total_instansi)} instansi** tayang &nbsp;•&nbsp; "
                 f":material/work: **{format_ribuan(total_jabatan)} jabatan**{extra_note}"
             )
@@ -1704,11 +1705,13 @@ with st.sidebar:
         help=(
             f"Maksimal {MAX_QUICK_PRESETS} pintasan penuh — hapus salah satu di atas jika ingin mengganti."
             if presets_is_full
-            else "Centang sebelum klik Cari untuk menyimpan kombinasi filter ini ke browser Anda (maksimal 2)."
+            else f"Centang sebelum klik Cari untuk menyimpan kombinasi filter ini ke browser Anda (maksimal {MAX_QUICK_PRESETS})."
         ),
     )
     if presets_is_full:
-        st.caption(":material/info: Kuota Pintasan 1-Klik penuh (2/2). Hapus salah satu di atas untuk mengganti.")
+        st.caption(
+            f":material/info: Kuota Pintasan 1-Klik penuh ({MAX_QUICK_PRESETS}/{MAX_QUICK_PRESETS}). Hapus salah satu di atas untuk mengganti."
+        )
 
     search_submitted = st.button(
         "Cari & Tarik Data Formasi",
@@ -2054,7 +2057,7 @@ with tab_explore:
             "Pilih **Kualifikasi Pendidikan** dan filter opsional di panel sebelah kiri lalu klik "
             "**Cari & Tarik Data Formasi**.\n\n"
             "Tips: Centang **Simpan sebagai Pintasan 1-Klik** sebelum mencari untuk membuat tombol "
-            "pintasan pribadi di browser Anda (maksimal 2), atau bookmark URL browser setelah pencarian.",
+            f"pintasan pribadi di browser Anda (maksimal {MAX_QUICK_PRESETS}), atau bookmark URL browser setelah pencarian.",
             title="Belum Ada Data Formasi Dimuat",
             icon=":material/info:",
         )
