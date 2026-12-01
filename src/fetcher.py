@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import pandas as pd
 import requests
@@ -51,10 +51,13 @@ def _load_config_module() -> Any:
 _cfg = _load_config_module()
 
 ALLOWED_API_DOMAIN_SUFFIX = _cfg.ALLOWED_API_DOMAIN_SUFFIX
+ALL_EVENTS_ID = getattr(_cfg, "ALL_EVENTS_ID", "__ALL__")
+ALL_EVENTS_LABEL = getattr(_cfg, "ALL_EVENTS_LABEL", "Semua Event Seleksi")
 API_CACHE_TTL_SECONDS = _cfg.API_CACHE_TTL_SECONDS
 COLUMN_MAPPING = _cfg.COLUMN_MAPPING
 COMMON_PENDIDIKAN_PRESETS = _cfg.COMMON_PENDIDIKAN_PRESETS
 CONNECT_TIMEOUT_SECONDS = _cfg.CONNECT_TIMEOUT_SECONDS
+DEFAULT_EVENT_URL = getattr(_cfg, "DEFAULT_EVENT_URL", "https://api-rekrutmen.bkn.go.id/portal/api/event")
 DEFAULT_HEADERS = _cfg.DEFAULT_HEADERS
 DEFAULT_PAGE_SIZE = _cfg.DEFAULT_PAGE_SIZE
 DEFAULT_REF_PENDIDIKAN_URL = _cfg.DEFAULT_REF_PENDIDIKAN_URL
@@ -109,6 +112,7 @@ ProgressCallback = Callable[[PaginationProgress], None]
 # Cache hemat memori untuk endpoint bulk 2026: menyimpan (timestamp, DataFrame ternormalisasi, daftar unik jurusan)
 _BULK_DF_CACHE: Dict[str, Tuple[float, pd.DataFrame, List[str]]] = {}
 _BULK_TEXT_OPTIONS_CACHE: Dict[str, Tuple[float, List[str], List[str]]] = {}
+_EVENTS_CACHE: Dict[str, Tuple[float, List[Dict[str, str]]]] = {}
 _CACHE_LOCK = threading.Lock()
 _LAST_FORCE_REFRESH_TS: float = 0.0
 
@@ -149,7 +153,85 @@ def _build_session(custom_headers: Optional[Dict[str, str]] = None) -> requests.
 def _is_bulk_rekrutmen_endpoint(url: str) -> bool:
     """Mendeteksi apakah URL adalah endpoint portal rekrutmen BKN 2026 (`/portal/api/spf`)."""
     lowered = url.strip().lower().rstrip("/")
-    return "api-rekrutmen.bkn.go.id" in lowered or lowered.endswith("/portal/api/spf")
+    return "api-rekrutmen.bkn.go.id" in lowered or "/portal/api/spf" in lowered
+
+
+def _has_explicit_event_id_in_url(url: str) -> bool:
+    """Mendeteksi apakah URL sudah menyertakan segmen `/{event_id}` di akhir `/portal/api/spf/...`."""
+    return bool(re.search(r"/portal/api/spf/[^/?#]+$", url.strip().rstrip("/"), re.IGNORECASE))
+
+
+def _derive_event_url_from_spf(spf_url: str) -> str:
+    """Menurunkan URL `/portal/api/event` dari URL dasar `api-rekrutmen.bkn.go.id/portal/api/spf`."""
+    cleaned = spf_url.strip().rstrip("/")
+    match = re.match(r"^(https?://[^/]+(?:/portal/api)?)/spf(?:/[^/?#]+)?$", cleaned, re.IGNORECASE)
+    if match:
+        prefix = match.group(1)
+        if not prefix.lower().endswith("/portal/api"):
+            prefix = f"{prefix}/portal/api"
+        return f"{prefix}/event"
+    parsed = urlparse(cleaned)
+    if parsed.scheme and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}/portal/api/event"
+    return DEFAULT_EVENT_URL
+
+
+def _sort_events_prefer_nasional(events: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    """Mengurutkan daftar event BKN sehingga `Seleksi CASN Nasional` berada di urutan pertama."""
+    return sorted(
+        events,
+        key=lambda ev: (
+            0 if "casn nasional" in ev.get("nama_event", "").lower() else 1,
+            ev.get("nama_event", "").lower(),
+        ),
+    )
+
+
+def get_available_events(
+    spf_url: str = DEFAULT_SPF_URL,
+    custom_headers: Optional[Dict[str, str]] = None,
+    force_refresh: bool = False,
+) -> List[Dict[str, str]]:
+    """
+    Mengambil daftar event seleksi aktif dari `GET /portal/api/event` dengan cache 15 menit.
+    Setiap item berbentuk `{"event_id": ..., "nama_event": ...}` dengan CASN Nasional di urutan teratas.
+    """
+    validated_spf = validate_bkn_api_url(spf_url)
+    event_url = validate_bkn_api_url(_derive_event_url_from_spf(validated_spf))
+    now = time.time()
+
+    with _CACHE_LOCK:
+        cached = _EVENTS_CACHE.get(event_url)
+        if cached is not None:
+            ts, cached_events = cached
+            if (now - ts < API_CACHE_TTL_SECONDS) and cached_events:
+                if not force_refresh or (now - _LAST_FORCE_REFRESH_TS < FORCE_REFRESH_COOLDOWN_SECONDS):
+                    return [dict(item) for item in cached_events]
+
+    session = _build_session(custom_headers)
+    payload = _request_json_with_retry(session=session, url=event_url, params=None)
+    if payload.get("error") is True:
+        raise SSCASNFetchError(str(payload.get("message") or "Server BKN mengembalikan error pada /portal/api/event."))
+
+    raw_events = payload.get("data")
+    parsed_events: List[Dict[str, str]] = []
+    seen_ids: set[str] = set()
+    if isinstance(raw_events, list):
+        for item in raw_events:
+            if not isinstance(item, dict):
+                continue
+            eid = str(item.get("event_id") or item.get("id") or "").strip()
+            ename = str(item.get("nama_event") or item.get("nama") or eid).strip()
+            if eid and eid not in seen_ids:
+                seen_ids.add(eid)
+                parsed_events.append({"event_id": eid, "nama_event": ename})
+
+    sorted_events = _sort_events_prefer_nasional(parsed_events)
+    if sorted_events:
+        with _CACHE_LOCK:
+            _EVENTS_CACHE[event_url] = (time.time(), [dict(item) for item in sorted_events])
+
+    return sorted_events
 
 
 def _split_pendidikan_tokens(pendidikan_str: str) -> List[str]:
@@ -259,8 +341,8 @@ def _request_json_with_retry(
             if response.status_code == 404:
                 raise SSCASNFetchError(
                     f"Endpoint API tidak ditemukan (HTTP 404): {url}. "
-                    "Pastikan URL Endpoint Formasi di 'Pengaturan lanjutan & API' menggunakan alamat terbaru: "
-                    "`https://api-rekrutmen.bkn.go.id/portal/api/spf`."
+                    "Pastikan URL Endpoint Formasi di 'Pengaturan lanjutan & API' menggunakan alamat dasar BKN 2026: "
+                    "`https://api-rekrutmen.bkn.go.id/portal/api/spf` (event seleksi dipilih otomatis)."
                 )
 
             response.raise_for_status()
@@ -303,34 +385,33 @@ def _request_json_with_retry(
     )
 
 
-def _fetch_bulk_2026_dataframe(
-    spf_url: str,
+def _fetch_single_spf_url_cached(
+    target_url: str,
     custom_headers: Optional[Dict[str, str]] = None,
     force_refresh: bool = False,
-) -> Tuple[pd.DataFrame, List[str], bool]:
+) -> Tuple[pd.DataFrame, List[str], List[str], List[str], bool]:
     """
-    Menarik data formasi dari endpoint 2026 `https://api-rekrutmen.bkn.go.id/portal/api/spf`,
-    langsung menormalisasi ke DataFrame hemat memori (dengan string interning), lalu membebaskan
-    list dict JSON mentah (`gc.collect()`) agar hemat 60-75% RAM pada skala ratusan ribu formasi.
-    Dilengkapi validasi domain *.bkn.go.id dan cooldown paksa tarik ulang 2 menit untuk keamanan publik.
-    Mengembalikan (df_all, unique_pendidikan_tokens, from_cache).
+    Menarik data formasi satu URL spesifik `/portal/api/spf/{event_id}`,
+    menormalisasi ke DataFrame hemat memori (dengan string interning), lalu membebaskan
+    list dict JSON mentah (`gc.collect()`). Mengembalikan:
+    `(df_normalized, sorted_tokens, sorted_instansi, sorted_jabatan, from_cache)`.
     """
     global _LAST_FORCE_REFRESH_TS
 
-    validated_url = validate_bkn_api_url(spf_url)
+    validated_url = validate_bkn_api_url(target_url)
     now = time.time()
 
     with _CACHE_LOCK:
         cached = _BULK_DF_CACHE.get(validated_url)
+        cached_opts = _BULK_TEXT_OPTIONS_CACHE.get(validated_url)
         if cached is not None:
             ts, df_cached, pend_tokens = cached
             cache_valid = (now - ts < API_CACHE_TTL_SECONDS) and (not df_cached.empty)
             if cache_valid:
-                if not force_refresh:
-                    return df_cached, pend_tokens, True
-                # Terapkan jeda cooldown agar pengunjung publik tidak bisa melakukan spam refresh ke server BKN
-                if now - _LAST_FORCE_REFRESH_TS < FORCE_REFRESH_COOLDOWN_SECONDS:
-                    return df_cached, pend_tokens, True
+                cooldown_active = now - _LAST_FORCE_REFRESH_TS < FORCE_REFRESH_COOLDOWN_SECONDS
+                if not force_refresh or cooldown_active:
+                    inst_c, jab_c = (cached_opts[1], cached_opts[2]) if cached_opts is not None else ([], [])
+                    return df_cached, pend_tokens, inst_c, jab_c, True
 
     session = _build_session(custom_headers)
     payload = _request_json_with_retry(session=session, url=validated_url, params=None)
@@ -346,7 +427,7 @@ def _fetch_bulk_2026_dataframe(
 
     df_normalized = normalize_formations_dataframe(raw_records=records, spf_url=validated_url)
 
-    # Ekstrak satu kali seluruh token unik kualifikasi pendidikan untuk pencarian instan
+    # Ekstrak satu kali seluruh token unik kualifikasi pendidikan, instansi, dan jabatan
     seen_tokens: set[str] = set()
     if "Kualifikasi Pendidikan" in df_normalized.columns:
         for raw_pend in df_normalized["Kualifikasi Pendidikan"].dropna().unique():
@@ -359,25 +440,28 @@ def _fetch_bulk_2026_dataframe(
 
     sorted_tokens = sorted(seen_tokens)
 
-    sorted_instansi: List[str] = []
-    if "Instansi" in df_normalized.columns:
-        sorted_instansi = sorted(
+    sorted_instansi: List[str] = (
+        sorted(
             {
                 str(v).strip()
                 for v in df_normalized["Instansi"].dropna().unique()
                 if str(v).strip() and str(v).strip() != "-"
             }
         )
-
-    sorted_jabatan: List[str] = []
-    if "Jabatan" in df_normalized.columns:
-        sorted_jabatan = sorted(
+        if "Instansi" in df_normalized.columns
+        else []
+    )
+    sorted_jabatan: List[str] = (
+        sorted(
             {
                 str(v).strip()
                 for v in df_normalized["Jabatan"].dropna().unique()
                 if str(v).strip() and str(v).strip() != "-"
             }
         )
+        if "Jabatan" in df_normalized.columns
+        else []
+    )
 
     # Bebaskan memori ratusan ribu dict JSON mentah segera
     del records
@@ -391,10 +475,99 @@ def _fetch_bulk_2026_dataframe(
         if force_refresh:
             _LAST_FORCE_REFRESH_TS = now_after
 
-    return df_normalized, sorted_tokens, False
+    return df_normalized, sorted_tokens, sorted_instansi, sorted_jabatan, False
 
 
-def get_available_instansi_jabatan_options(spf_url: str = DEFAULT_SPF_URL) -> Tuple[List[str], List[str]]:
+def _resolve_target_spf_urls(
+    validated_url: str,
+    event_id: str = "",
+    custom_headers: Optional[Dict[str, str]] = None,
+    force_refresh: bool = False,
+) -> Tuple[List[str], List[Dict[str, str]]]:
+    """Menentukan daftar URL `/portal/api/spf/{event_id}` yang harus ditarik berdasarkan pilihan event."""
+    if _has_explicit_event_id_in_url(validated_url):
+        return [validated_url], []
+
+    events = get_available_events(
+        spf_url=validated_url,
+        custom_headers=custom_headers,
+        force_refresh=force_refresh,
+    )
+    if not events:
+        raise SSCASNFetchError("Daftar event seleksi BKN kosong atau sedang tidak tersedia.")
+
+    base_spf = validated_url.rstrip("/")
+    clean_eid = event_id.strip()
+    if clean_eid == ALL_EVENTS_ID:
+        urls = [f"{base_spf}/{quote(ev['event_id'], safe='')}" for ev in events]
+        return urls, events
+
+    resolved_eid = clean_eid if clean_eid else events[0]["event_id"]
+    return [f"{base_spf}/{quote(resolved_eid, safe='')}"], events
+
+
+def _fetch_bulk_2026_dataframe(
+    spf_url: str,
+    event_id: str = "",
+    custom_headers: Optional[Dict[str, str]] = None,
+    force_refresh: bool = False,
+) -> Tuple[pd.DataFrame, List[str], bool]:
+    """
+    Menarik data formasi dari endpoint 2026 (`/portal/api/event` + `/portal/api/spf/{event_id}`),
+    mendukung satu event terpilih maupun gabungan seluruh event (`ALL_EVENTS_ID`) dengan cache 15 menit.
+    Mengembalikan `(df_all, unique_pendidikan_tokens, from_cache)`.
+    """
+    validated_url = validate_bkn_api_url(spf_url)
+    target_urls, _ = _resolve_target_spf_urls(
+        validated_url=validated_url,
+        event_id=event_id,
+        custom_headers=custom_headers,
+        force_refresh=force_refresh,
+    )
+
+    if len(target_urls) == 1:
+        df_single, tokens_single, _, _, from_cache = _fetch_single_spf_url_cached(
+            target_url=target_urls[0],
+            custom_headers=custom_headers,
+            force_refresh=force_refresh,
+        )
+        return df_single, tokens_single, from_cache
+
+    dfs: List[pd.DataFrame] = []
+    merged_tokens: set[str] = set()
+    merged_inst: set[str] = set()
+    merged_jab: set[str] = set()
+    all_from_cache = True
+
+    for ev_url in target_urls:
+        df_ev, tok_ev, inst_ev, jab_ev, ev_cached = _fetch_single_spf_url_cached(
+            target_url=ev_url,
+            custom_headers=custom_headers,
+            force_refresh=force_refresh,
+        )
+        all_from_cache = all_from_cache and ev_cached
+        if not df_ev.empty:
+            dfs.append(df_ev)
+        merged_tokens.update(tok_ev)
+        merged_inst.update(inst_ev)
+        merged_jab.update(jab_ev)
+
+    df_combined = pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame(columns=DISPLAY_COLUMNS)
+    cache_key_all = f"{validated_url.rstrip('/')}::{ALL_EVENTS_ID}"
+    with _CACHE_LOCK:
+        _BULK_TEXT_OPTIONS_CACHE[cache_key_all] = (
+            time.time(),
+            sorted(merged_inst),
+            sorted(merged_jab),
+        )
+
+    return df_combined, sorted(merged_tokens), all_from_cache
+
+
+def get_available_instansi_jabatan_options(
+    spf_url: str = DEFAULT_SPF_URL,
+    event_id: str = "",
+) -> Tuple[List[str], List[str]]:
     """
     Mengambil daftar unik Nama Instansi & Nama Jabatan dari cache data formasi BKN 2026
     tanpa melakukan panggilan jaringan tambahan bila cache sudah tersedia.
@@ -406,32 +579,53 @@ def get_available_instansi_jabatan_options(spf_url: str = DEFAULT_SPF_URL) -> Tu
     except SSCASNFetchError:
         return [], []
 
+    try:
+        target_urls, _ = _resolve_target_spf_urls(validated_url=validated_url, event_id=event_id)
+    except SSCASNFetchError:
+        return [], []
+
+    cache_lookup_key = (
+        f"{validated_url.rstrip('/')}::{ALL_EVENTS_ID}"
+        if event_id.strip() == ALL_EVENTS_ID
+        else target_urls[0]
+    )
     now = time.time()
     with _CACHE_LOCK:
-        cached_opts = _BULK_TEXT_OPTIONS_CACHE.get(validated_url)
+        cached_opts = _BULK_TEXT_OPTIONS_CACHE.get(cache_lookup_key)
         if cached_opts is not None:
             ts, inst_list, jab_list = cached_opts
             if now - ts < API_CACHE_TTL_SECONDS:
                 return inst_list, jab_list
 
     try:
-        df_all, _, _ = _fetch_bulk_2026_dataframe(spf_url)
+        df_all, _, _ = _fetch_bulk_2026_dataframe(spf_url, event_id=event_id)
         with _CACHE_LOCK:
-            cached_opts = _BULK_TEXT_OPTIONS_CACHE.get(validated_url)
+            cached_opts = _BULK_TEXT_OPTIONS_CACHE.get(cache_lookup_key)
             if cached_opts is not None:
                 return cached_opts[1], cached_opts[2]
-        inst_list = sorted(
-            {str(v).strip() for v in df_all["Instansi"].dropna().unique() if str(v).strip() and str(v).strip() != "-"}
-        ) if "Instansi" in df_all.columns else []
-        jab_list = sorted(
-            {str(v).strip() for v in df_all["Jabatan"].dropna().unique() if str(v).strip() and str(v).strip() != "-"}
-        ) if "Jabatan" in df_all.columns else []
+        inst_list = (
+            sorted(
+                {str(v).strip() for v in df_all["Instansi"].dropna().unique() if str(v).strip() and str(v).strip() != "-"}
+            )
+            if "Instansi" in df_all.columns
+            else []
+        )
+        jab_list = (
+            sorted(
+                {str(v).strip() for v in df_all["Jabatan"].dropna().unique() if str(v).strip() and str(v).strip() != "-"}
+            )
+            if "Jabatan" in df_all.columns
+            else []
+        )
         return inst_list, jab_list
     except SSCASNFetchError:
         return [], []
 
 
-def get_available_pendidikan_options(spf_url: str = DEFAULT_SPF_URL) -> List[str]:
+def get_available_pendidikan_options(
+    spf_url: str = DEFAULT_SPF_URL,
+    event_id: str = "",
+) -> List[str]:
     """
     Mengambil seluruh daftar unik kualifikasi pendidikan resmi dari data formasi BKN 2026
     (mengisi cache bersama 15 menit sekaligus) dengan fallback aman ke kamus preset lokal
@@ -439,7 +633,7 @@ def get_available_pendidikan_options(spf_url: str = DEFAULT_SPF_URL) -> List[str
     """
     if _is_bulk_rekrutmen_endpoint(spf_url):
         try:
-            _, pend_tokens, _ = _fetch_bulk_2026_dataframe(spf_url)
+            _, pend_tokens, _ = _fetch_bulk_2026_dataframe(spf_url, event_id=event_id)
             if pend_tokens:
                 return pend_tokens
         except SSCASNFetchError:
@@ -910,6 +1104,8 @@ def fetch_formations_paginated(
     jenis_formasi: str = "Semua Jenis Formasi",
     instansi_keyword: str = "",
     jabatan_keyword: str = "",
+    event_id: str = "",
+    event_name: str = "",
     spf_url: str = DEFAULT_SPF_URL,
     ref_pendidikan_url: str = DEFAULT_REF_PENDIDIKAN_URL,
     manual_kode_pend: str = "",
@@ -924,7 +1120,7 @@ def fetch_formations_paginated(
 ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     """
     Menarik data formasi dari API BKN:
-    - Otomatis mendukung endpoint live 2026 (`https://api-rekrutmen.bkn.go.id/portal/api/spf`)
+    - Otomatis mendukung endpoint live 2026 (`/portal/api/event` + `/portal/api/spf/{event_id}`)
     - Sekaligus mendukung endpoint paginasi (`?offset=0, 10, ...`) dengan polite delay
     - Serta mode simulasi offline (`demo_mode=True`).
     """
@@ -939,41 +1135,69 @@ def fetch_formations_paginated(
             jabatan_keyword=jabatan_keyword,
             progress_callback=progress_callback,
         )
+        meta_demo["event_id"] = event_id or "demo-2026"
+        meta_demo["event_name"] = event_name.strip() or "Seleksi CASN Nasional 2026 (Simulasi)"
         meta_demo["elapsed_seconds"] = round(time.time() - start_time, 2)
         return df_demo, meta_demo
 
     validated_spf_url = validate_bkn_api_url(spf_url)
 
-    # JALUR 1: Endpoint Live SSCASN BKN 2026 (`https://api-rekrutmen.bkn.go.id/portal/api/spf`)
+    # JALUR 1: Endpoint Live SSCASN BKN 2026 (`/portal/api/event` + `/portal/api/spf/{event_id}`)
     if _is_bulk_rekrutmen_endpoint(validated_spf_url) and not manual_kode_pend.strip() and not extra_params:
+        active_event_label = event_name.strip()
+        events_list: List[Dict[str, str]] = []
+        if not _has_explicit_event_id_in_url(validated_spf_url):
+            events_list = get_available_events(
+                spf_url=validated_spf_url,
+                custom_headers=custom_headers,
+                force_refresh=force_refresh,
+            )
+            if not active_event_label:
+                if event_id.strip() == ALL_EVENTS_ID:
+                    active_event_label = f"{ALL_EVENTS_LABEL} ({len(events_list)} Event)"
+                elif event_id.strip():
+                    matched_ev = next(
+                        (e for e in events_list if e["event_id"] == event_id.strip()), None
+                    )
+                    active_event_label = matched_ev["nama_event"] if matched_ev else event_id.strip()
+                elif events_list:
+                    active_event_label = events_list[0]["nama_event"]
+        if not active_event_label:
+            active_event_label = "Seleksi CASN 2026"
+
         if progress_callback:
             progress_callback(
                 PaginationProgress(
                     current_page=1,
-                    total_pages=1,
+                    total_pages=len(events_list) if event_id.strip() == ALL_EVENTS_ID and events_list else 1,
                     fetched_records=0,
                     total_records=None,
                     offset=0,
-                    message="Menghubungi endpoint live BKN 2026 (api-rekrutmen.bkn.go.id)...",
+                    message=f"Menghubungi endpoint live BKN 2026 ({active_event_label})...",
                 )
             )
 
         df_all, _, from_cache = _fetch_bulk_2026_dataframe(
             spf_url=spf_url,
+            event_id=event_id,
             custom_headers=custom_headers,
             force_refresh=force_refresh,
         )
 
+        pages_count = len(events_list) if event_id.strip() == ALL_EVENTS_ID and events_list else 1
         if progress_callback:
             cache_note = " (memori cache 15 mnt)" if from_cache else ""
             progress_callback(
                 PaginationProgress(
-                    current_page=1,
-                    total_pages=1,
+                    current_page=pages_count,
+                    total_pages=pages_count,
                     fetched_records=len(df_all),
                     total_records=len(df_all),
                     offset=0,
-                    message=f"Berhasil menarik {len(df_all):,} total formasi nasional BKN 2026{cache_note}. Menyaring kualifikasi...",
+                    message=(
+                        f"Berhasil menarik {len(df_all):,} total formasi ({active_event_label}){cache_note}. "
+                        "Menyaring kualifikasi..."
+                    ),
                 )
             )
 
@@ -989,6 +1213,8 @@ def fetch_formations_paginated(
         )
 
         metadata: Dict[str, Any] = {
+            "event_id": event_id.strip(),
+            "event_name": active_event_label,
             "pendidikan_input": pendidikan_query.strip() or "Semua Kualifikasi",
             "resolved_pendidikan": clean_pend_label.upper(),
             "kode_ref_pend": "LIVE-2026 (termasuk SEMUA JURUSAN sejenjang)",
@@ -998,7 +1224,7 @@ def fetch_formations_paginated(
             "jabatan_keyword": jabatan_keyword,
             "raw_fetched_count": len(df_all),
             "filtered_count": len(df_filtered),
-            "pages_fetched": 1,
+            "pages_fetched": pages_count,
             "demo_mode": False,
             "from_cache": from_cache,
             "elapsed_seconds": round(time.time() - start_time, 2),

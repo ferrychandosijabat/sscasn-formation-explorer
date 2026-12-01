@@ -85,13 +85,15 @@ def _import_local_module(
         return mod
 
 
-_TARGET_SCHEMA_VERSION = "2026.10"
+_TARGET_SCHEMA_VERSION = "2026.11"
 _cfg_mod = _import_local_module("config", expected_version=_TARGET_SCHEMA_VERSION)
 _exp_mod = _import_local_module("exporter", required_attr="to_excel_bytes")
 _fch_mod = _import_local_module(
-    "fetcher", required_attr="get_available_instansi_jabatan_options"
+    "fetcher", required_attr="get_available_events"
 )
 
+ALL_EVENTS_ID = getattr(_cfg_mod, "ALL_EVENTS_ID", "__ALL__")
+ALL_EVENTS_LABEL = getattr(_cfg_mod, "ALL_EVENTS_LABEL", "Semua Event Seleksi")
 COMMON_PENDIDIKAN_PRESETS = _cfg_mod.COMMON_PENDIDIKAN_PRESETS
 DEFAULT_REF_PENDIDIKAN_URL = _cfg_mod.DEFAULT_REF_PENDIDIKAN_URL
 DEFAULT_SPF_URL = _cfg_mod.DEFAULT_SPF_URL
@@ -110,6 +112,7 @@ to_json_bytes = _exp_mod.to_json_bytes
 PaginationProgress = _fch_mod.PaginationProgress
 SSCASNFetchError = _fch_mod.SSCASNFetchError
 fetch_formations_paginated = _fch_mod.fetch_formations_paginated
+get_available_events = _fch_mod.get_available_events
 get_available_instansi_jabatan_options = _fch_mod.get_available_instansi_jabatan_options
 get_available_pendidikan_options = _fch_mod.get_available_pendidikan_options
 search_pendidikan_references = _fch_mod.search_pendidikan_references
@@ -430,8 +433,11 @@ def init_session_state() -> None:
         qp_formasi = str(qp.get("formasi", "")).strip()
         qp_instansi = str(qp.get("instansi", "")).strip()
         qp_jabatan = str(qp.get("jabatan", "")).strip()
+        qp_event = str(qp.get("event", "")).strip()
         qp_auto = str(qp.get("auto", "")).strip() == "1"
 
+        if qp_event:
+            st.session_state["select_event_id"] = qp_event
         if qp_pend:
             st.session_state["select_pendidikan_v3"] = qp_pend
         if qp_pengadaan in JENIS_PENGADAAN_OPTIONS:
@@ -447,21 +453,31 @@ def init_session_state() -> None:
 
 
 def _build_quick_preset_dict(
-    pend: str, pengadaan: str, formasi: str, instansi: str, jabatan: str
+    pend: str,
+    pengadaan: str,
+    formasi: str,
+    instansi: str,
+    jabatan: str,
+    event_id: str = "",
+    event_name: str = "",
 ) -> Dict[str, str]:
     """Menyusun struktur dict dan label rapi untuk 1 item Pintasan 1-Klik pribadi."""
     pend_c = pend.strip()
     inst_c = instansi.strip()
     jab_c = jabatan.strip()
+    ev_id_c = event_id.strip()
+    ev_name_c = event_name.strip()
     pend_display = pend_c if pend_c else "Semua Jurusan"
     parts = [pend_display, pengadaan, formasi]
     if inst_c:
         parts.append(inst_c)
     if jab_c:
         parts.append(jab_c)
+    if ev_id_c and ev_name_c and "nasional" not in ev_name_c.lower() and not ev_id_c.startswith("demo"):
+        parts.append(ev_name_c)
     label = " • ".join(parts)
     preset_id = "|".join(
-        [pend_c.upper(), pengadaan, formasi, inst_c.upper(), jab_c.upper()]
+        [pend_c.upper(), pengadaan, formasi, inst_c.upper(), jab_c.upper(), ev_id_c]
     )
     return {
         "id": preset_id,
@@ -471,6 +487,8 @@ def _build_quick_preset_dict(
         "formasi": formasi,
         "instansi": inst_c,
         "jabatan": jab_c,
+        "event_id": ev_id_c,
+        "event_name": ev_name_c,
     }
 
 
@@ -499,7 +517,11 @@ def _parse_presets_json(raw_json: Any) -> List[Dict[str, str]]:
             formasi = "Semua Jenis Formasi"
         instansi = str(item.get("instansi", "") or "").strip()
         jabatan = str(item.get("jabatan", "") or "").strip()
-        entry = _build_quick_preset_dict(pend, pengadaan, formasi, instansi, jabatan)
+        event_id = str(item.get("event_id", "") or "").strip()
+        event_name = str(item.get("event_name", "") or "").strip()
+        entry = _build_quick_preset_dict(
+            pend, pengadaan, formasi, instansi, jabatan, event_id=event_id, event_name=event_name
+        )
         if entry["id"] not in seen_ids:
             seen_ids.add(entry["id"])
             cleaned.append(entry)
@@ -526,6 +548,8 @@ def _on_presets_ls_change() -> None:
 
 def _apply_quick_preset(preset: Dict[str, str]) -> None:
     """Callback 1-klik: mengisi seluruh filter pribadi dan langsung memicu pencarian."""
+    if preset.get("event_id"):
+        st.session_state["select_event_id"] = preset["event_id"]
     st.session_state["select_pendidikan_v3"] = preset.get("pend") or None
     st.session_state["select_jenis_pengadaan"] = (
         preset.get("pengadaan") or "Semua Pengadaan"
@@ -567,8 +591,12 @@ def _on_search_submit_click() -> None:
     )
     instansi = str(st.session_state.get("input_instansi") or "").strip()
     jabatan = str(st.session_state.get("input_jabatan") or "").strip()
+    ev_id = str(st.session_state.get("select_event_id") or "").strip()
+    ev_name = str(st.session_state.get("_active_event_name") or "").strip()
 
-    entry = _build_quick_preset_dict(pend, pengadaan, formasi, instansi, jabatan)
+    entry = _build_quick_preset_dict(
+        pend, pengadaan, formasi, instansi, jabatan, event_id=ev_id, event_name=ev_name
+    )
     presets = list(st.session_state.get("user_quick_presets", []))
     if any(p.get("id") == entry["id"] for p in presets):
         st.session_state["chk_save_quick_preset"] = len(presets) < MAX_QUICK_PRESETS
@@ -1315,15 +1343,28 @@ def get_current_selected_indices(table_key: str, max_len: int) -> List[int]:
 
 
 @st.cache_data(ttl=900, show_spinner=False, max_entries=8)
-def load_pendidikan_dropdown_options(spf_url: str, is_demo: bool) -> List[str]:
+def load_available_events(spf_url: str, is_demo: bool) -> List[Dict[str, str]]:
+    """Memuat daftar event seleksi aktif dari `/portal/api/event` (di-cache 15 menit)."""
+    if is_demo:
+        return [{"event_id": "demo-2026", "nama_event": "Seleksi CASN Nasional 2026 (Simulasi)"}]
+    try:
+        return get_available_events(spf_url=spf_url)
+    except SSCASNFetchError:
+        return []
+
+
+@st.cache_data(ttl=900, show_spinner=False, max_entries=16)
+def load_pendidikan_dropdown_options(spf_url: str, is_demo: bool, event_id: str = "") -> List[str]:
     """Memuat daftar jurusan resmi BKN 2026 untuk dropdown autocomplete tanpa klik tombol Cek kode."""
     if is_demo:
         return sorted(COMMON_PENDIDIKAN_PRESETS.keys())
-    return get_available_pendidikan_options(spf_url=spf_url)
+    return get_available_pendidikan_options(spf_url=spf_url, event_id=event_id)
 
 
-@st.cache_data(ttl=900, show_spinner=False, max_entries=8)
-def load_instansi_jabatan_options(spf_url: str, is_demo: bool) -> Tuple[List[str], List[str]]:
+@st.cache_data(ttl=900, show_spinner=False, max_entries=16)
+def load_instansi_jabatan_options(
+    spf_url: str, is_demo: bool, event_id: str = ""
+) -> Tuple[List[str], List[str]]:
     """Memuat daftar rekomendasi Nama Instansi & Nama Jabatan dari cache 15 menit (0 beban API tambahan)."""
     if is_demo:
         demo_df, _ = fetch_formations_paginated(demo_mode=True)
@@ -1334,7 +1375,7 @@ def load_instansi_jabatan_options(spf_url: str, is_demo: bool) -> Tuple[List[str
             {str(v).strip() for v in demo_df["Jabatan"].dropna().unique() if str(v).strip() and str(v).strip() != "-"}
         ) if "Jabatan" in demo_df.columns else []
         return inst_list, jab_list
-    return get_available_instansi_jabatan_options(spf_url=spf_url)
+    return get_available_instansi_jabatan_options(spf_url=spf_url, event_id=event_id)
 
 
 # ============================================================================
@@ -1401,9 +1442,43 @@ with st.sidebar:
 
     active_spf_for_opts = st.session_state.get("input_spf_url_2026", DEFAULT_SPF_URL)
     active_demo_for_opts = bool(st.session_state.get("toggle_demo_mode", False))
+
+    available_events = load_available_events(
+        spf_url=active_spf_for_opts,
+        is_demo=active_demo_for_opts,
+    )
+    if available_events:
+        event_option_ids = [ev["event_id"] for ev in available_events]
+        event_label_map = {ev["event_id"]: ev["nama_event"] for ev in available_events}
+        if not active_demo_for_opts and len(available_events) > 1:
+            event_option_ids.append(ALL_EVENTS_ID)
+            event_label_map[ALL_EVENTS_ID] = f"{ALL_EVENTS_LABEL} ({len(available_events)} Event)"
+    else:
+        event_option_ids = [""]
+        event_label_map = {"": "Otomatis (Seleksi CASN Nasional 2026)"}
+
+    cur_event_state = st.session_state.get("select_event_id")
+    if cur_event_state is not None and cur_event_state not in event_option_ids:
+        st.session_state["select_event_id"] = event_option_ids[0]
+
+    selected_event_id = st.selectbox(
+        "Event Seleksi",
+        options=event_option_ids,
+        index=0,
+        format_func=lambda eid: event_label_map.get(eid, eid),
+        key="select_event_id",
+        help=(
+            "Pilih event seleksi BKN 2026 (default: Seleksi CASN Nasional 2026 seperti portal resmi SSCASN). "
+            "Pilih 'Semua Event Seleksi' untuk menggabungkan seluruh event aktif."
+        ),
+    )
+    selected_event_name = event_label_map.get(selected_event_id, "")
+    st.session_state["_active_event_name"] = selected_event_name
+
     pendidikan_options = load_pendidikan_dropdown_options(
         spf_url=active_spf_for_opts,
         is_demo=active_demo_for_opts,
+        event_id=selected_event_id,
     )
 
     pendidikan_selected = st.selectbox(
@@ -1443,6 +1518,7 @@ with st.sidebar:
     instansi_options, jabatan_options = load_instansi_jabatan_options(
         spf_url=active_spf_for_opts,
         is_demo=active_demo_for_opts,
+        event_id=selected_event_id,
     )
     instansi_selected = st.selectbox(
         "Nama Instansi",
@@ -1624,6 +1700,8 @@ if search_submitted or auto_triggered:
                     jenis_formasi=jenis_formasi,
                     instansi_keyword=instansi_input,
                     jabatan_keyword=jabatan_input,
+                    event_id=selected_event_id,
+                    event_name=selected_event_name,
                     spf_url=spf_url_input,
                     ref_pendidikan_url=ref_pend_url_input,
                     manual_kode_pend=manual_kode_pend,
@@ -1646,6 +1724,8 @@ if search_submitted or auto_triggered:
                 # Sinkronkan parameter ke URL agar tahan refresh (F5) & bisa di-bookmark 1-sentuh
                 if not meta_result.get("demo_mode"):
                     new_qp: Dict[str, str] = {"auto": "1"}
+                    if selected_event_id:
+                        new_qp["event"] = selected_event_id
                     if effective_pendidikan_query.strip():
                         new_qp["pend"] = effective_pendidikan_query.strip()
                     if jenis_pengadaan != "Semua Pengadaan":
@@ -1839,8 +1919,13 @@ with tab_explore:
             if meta_info.get("demo_mode")
             else ":green-badge[:material/cloud_done: Live API SSCASN BKN]"
         )
+        event_badge_md = (
+            f" &nbsp; :blue-badge[:material/event: {meta_info.get('event_name')}]"
+            if meta_info.get("event_name")
+            else ""
+        )
         st.markdown(
-            f"{mode_badge_md} &nbsp; **Kualifikasi:** `{meta_info.get('resolved_pendidikan', '-')}` "
+            f"{mode_badge_md}{event_badge_md} &nbsp; **Kualifikasi:** `{meta_info.get('resolved_pendidikan', '-')}` "
             f"&nbsp;|&nbsp; **Total Ditarik:** `{format_ribuan(meta_info.get('raw_fetched_count', len(df_master)))}` baris "
             f"({meta_info.get('pages_fetched', 1)} halaman, {meta_info.get('elapsed_seconds', 0)} detik)"
         )
