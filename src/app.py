@@ -1345,8 +1345,7 @@ def filter_dataframe_client_side(
 
     filtered = df.loc[mask].copy()
 
-    sort_map: Dict[str, Tuple[str, bool] | None] = {
-        "Default (Urutan API)": None,
+    sort_map: Dict[str, Tuple[str, bool]] = {
         "Gaji Maksimum Tertinggi": ("Gaji Maksimum (Rp)", False),
         "Gaji Minimum Tertinggi": ("Gaji Minimum (Rp)", False),
         "Kuota Formasi Terbanyak": ("Kuota Formasi", False),
@@ -2172,7 +2171,6 @@ with tab_explore:
                     "Urutkan",
                     options=[
                         "Kuota Formasi Terbanyak",
-                        "Default (Urutan API)",
                         "Gaji Maksimum Tertinggi",
                         "Gaji Minimum Tertinggi",
                         "Nama Instansi (A-Z)",
