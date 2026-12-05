@@ -2536,8 +2536,6 @@ with tab_explore:
                 )
 
                 has_filtered_rows = not df_filtered.empty
-
-                st.space("stretch")
                 b_all1, b_all2, b_all3 = st.columns(3)
                 with b_all1:
                     st.download_button(
@@ -2604,10 +2602,10 @@ with tab_explore:
                         f"**:material/bookmark_added: Shortlist ({format_ribuan(shortlisted_count)})**"
                     )
                 else:
-                    st.markdown("**:material/bookmark_border: Shortlist**")
-                    st.caption("Centang baris di tabel dulu.")
+                    st.markdown(
+                        "**:material/bookmark_border: Shortlist** &nbsp; :gray-badge[Centang baris di tabel dulu]"
+                    )
 
-                st.space("stretch")
                 b_sel1, b_sel2, b_sel3 = st.columns(3)
                 with b_sel1:
                     st.download_button(
