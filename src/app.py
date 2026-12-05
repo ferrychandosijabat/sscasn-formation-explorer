@@ -429,6 +429,8 @@ def init_session_state() -> None:
         "_last_tab_jump_seq": 0,
         "_qp_applied": False,
         "_auto_trigger_search": False,
+        "_last_pengadaan_event_id": None,
+        "_skip_auto_pengadaan_once": False,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -452,6 +454,7 @@ def init_session_state() -> None:
             st.session_state["select_pendidikan_v3"] = qp_pend
         if qp_pengadaan in JENIS_PENGADAAN_OPTIONS:
             st.session_state["select_jenis_pengadaan"] = qp_pengadaan
+            st.session_state["_skip_auto_pengadaan_once"] = True
         if qp_formasi in JENIS_FORMASI_OPTIONS:
             st.session_state["select_jenis_formasi"] = qp_formasi
         if qp_instansi:
@@ -572,6 +575,7 @@ def _apply_quick_preset(preset: Dict[str, str]) -> None:
     st.session_state["chk_save_quick_preset"] = (
         len(st.session_state.get("user_quick_presets", [])) < MAX_QUICK_PRESETS
     )
+    st.session_state["_skip_auto_pengadaan_once"] = True
     st.session_state["_auto_trigger_search"] = True
 
 
@@ -1433,6 +1437,37 @@ def load_event_dataset_summary(
     return get_event_dataset_summary(spf_url=spf_url, event_id=event_id)
 
 
+def _infer_default_jenis_pengadaan(pengadaan_kuota: Dict[str, int] | None) -> str:
+    """Memilih jenis pengadaan default jika hanya 1 jenis yang aktif pada event terpilih."""
+    canonical_totals: Dict[str, int] = {}
+    for raw_name, raw_val in (pengadaan_kuota or {}).items():
+        try:
+            qty = int(raw_val or 0)
+        except (TypeError, ValueError):
+            qty = 0
+        if qty <= 0:
+            continue
+        cleaned = str(raw_name or "").strip()
+        upper = cleaned.upper()
+        if cleaned in JENIS_PENGADAAN_OPTIONS and cleaned != "Semua Pengadaan":
+            canon = cleaned
+        elif "CPNS" in upper:
+            canon = "CPNS"
+        elif "GURU" in upper:
+            canon = "PPPK Guru"
+        elif "KESEHATAN" in upper or "NAKES" in upper:
+            canon = "PPPK Tenaga Kesehatan"
+        elif "TEKNIS" in upper:
+            canon = "PPPK Teknis"
+        else:
+            continue
+        canonical_totals[canon] = canonical_totals.get(canon, 0) + qty
+
+    if len(canonical_totals) == 1:
+        return next(iter(canonical_totals))
+    return "Semua Pengadaan"
+
+
 def _render_national_progress_banner(
     summary: Dict[str, Any], event_id: str, event_name: str, is_demo: bool
 ) -> None:
@@ -1622,11 +1657,28 @@ with st.sidebar:
         is_demo=active_demo_for_opts,
         event_id=selected_event_id,
     )
-    _opt_active_cnt = sum(
+    sidebar_summary = load_event_dataset_summary(
+        spf_url=active_spf_for_opts,
+        is_demo=active_demo_for_opts,
+        event_id=selected_event_id,
+    )
+    default_pengadaan = _infer_default_jenis_pengadaan(
+        sidebar_summary.get("pengadaan_kuota", {})
+    )
+    if st.session_state.pop("_skip_auto_pengadaan_once", False):
+        st.session_state["_last_pengadaan_event_id"] = selected_event_id
+    elif (
+        st.session_state.get("_last_pengadaan_event_id") != selected_event_id
+        or "select_jenis_pengadaan" not in st.session_state
+    ):
+        st.session_state["select_jenis_pengadaan"] = default_pengadaan
+        st.session_state["_last_pengadaan_event_id"] = selected_event_id
+
+    _extra_opt_cnt = sum(
         [
             bool(
-                st.session_state.get("select_jenis_pengadaan", "Semua Pengadaan")
-                != "Semua Pengadaan"
+                st.session_state.get("select_jenis_pengadaan", default_pengadaan)
+                != default_pengadaan
             ),
             bool(
                 st.session_state.get("select_jenis_formasi", "Semua Jenis Formasi")
@@ -1636,12 +1688,14 @@ with st.sidebar:
             bool(str(st.session_state.get("input_jabatan") or "").strip()),
         ]
     )
-    _opt_exp_label = (
-        f":material/filter_alt: Filter Opsional ({_opt_active_cnt} aktif)"
-        if _opt_active_cnt > 0
-        else ":material/filter_alt: Filter Opsional"
-    )
-    with st.expander(_opt_exp_label, expanded=_opt_active_cnt > 0):
+    if _extra_opt_cnt > 0:
+        _opt_exp_label = f":material/filter_alt: Filter Opsional ({_extra_opt_cnt} aktif)"
+    elif default_pengadaan != "Semua Pengadaan":
+        _opt_exp_label = f":material/filter_alt: Filter Opsional ({default_pengadaan})"
+    else:
+        _opt_exp_label = ":material/filter_alt: Filter Opsional"
+
+    with st.expander(_opt_exp_label, expanded=_extra_opt_cnt > 0):
         jenis_pengadaan = st.selectbox(
             "Jenis Pengadaan",
             options=list(JENIS_PENGADAAN_OPTIONS.keys()),
