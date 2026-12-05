@@ -785,7 +785,7 @@ def render_formation_detail_card(
     gaji_str = (
         f"{format_rupiah(row.get('Gaji Minimum (Rp)', 0))} – {format_rupiah(row.get('Gaji Maksimum (Rp)', 0))}"
         if int(row.get("Gaji Maksimum (Rp)", 0) or 0) > 0
-        else "Belum dicantumkan instansi"
+        else "-"
     )
     with st.container(border=True):
         st.markdown(
@@ -795,8 +795,8 @@ def render_formation_detail_card(
         )
         st.caption(
             f":material/location_on: **Penempatan:** {row.get('Unit Penempatan', '-')}  \n"
-            f":material/groups: **Kuota:** {format_ribuan(row.get('Kuota Formasi', 0))} orang  \n"
-            f":material/payments: **Estimasi Gaji:** {gaji_str}  \n"
+            f":material/groups: **Kuota:** {format_ribuan(row.get('Kuota Formasi', 0))}  \n"
+            f":material/payments: **Gaji:** {gaji_str}  \n"
             f":material/schedule: **Usia:** {row.get('Rentang Usia', '-')}"
         )
         raw_pend = str(row.get("Kualifikasi Pendidikan", "-")).strip()
@@ -804,16 +804,16 @@ def render_formation_detail_card(
         if len(pend_items) > 3 or len(raw_pend) > 120:
             preview_items = " • ".join(f"`{p}`" for p in pend_items[:3]) if len(pend_items) > 1 else f"`{raw_pend[:95]}...`"
             extra_count = max(len(pend_items) - 3, 0)
-            extra_badge = f" &nbsp; :blue-badge[+{extra_count} jurusan lainnya]" if extra_count > 0 else ""
-            st.markdown(f":material/school: **Kualifikasi Pendidikan:** {preview_items}{extra_badge}")
+            extra_badge = f" &nbsp; :blue-badge[+{extra_count} lainnya]" if extra_count > 0 else ""
+            st.markdown(f":material/school: **Pendidikan:** {preview_items}{extra_badge}")
             with st.expander(
-                f"Lihat Seluruh Kualifikasi Pendidikan ({len(pend_items)} Jurusan)",
+                f"Semua Jurusan ({len(pend_items)})",
                 expanded=False,
             ):
                 st.markdown("\n".join(f"{idx_p}. `{p}`" for idx_p, p in enumerate(pend_items, start=1)))
                 _render_expander_close_footer("Tutup Daftar Jurusan")
         else:
-            st.markdown(f":material/school: **Kualifikasi Pendidikan:** `{raw_pend}`")
+            st.markdown(f":material/school: **Pendidikan:** `{raw_pend}`")
 
         with st.container(horizontal=True):
             if show_save_button:
@@ -853,13 +853,13 @@ def render_formation_detail_card(
                         _request_tab_jump("saved")
                         st.rerun(scope="app")
             st.link_button(
-                "Buka Portal Formasi SSCASN",
+                "Portal SSCASN",
                 url="https://sscasn.bkn.go.id/daftar-formasi/",
                 icon=":material/open_in_new:",
                 type="primary",
             )
             st.link_button(
-                "Daftar / Login SSCASN",
+                "Daftar / Login",
                 url="https://daftar-sscasn.bkn.go.id/login",
                 icon=":material/login:",
                 type="primary",
@@ -870,7 +870,7 @@ def render_formation_detail_card(
         if desc_text and desc_text != "-":
             st.markdown(desc_text)
         else:
-            st.caption("Belum ada rincian deskripsi pekerjaan dari instansi.")
+            st.caption("Tidak tersedia.")
 
         raw_req = str(row.get("Persyaratan Administrasi", "-")).strip()
         req_lines = [ln.strip() for ln in raw_req.splitlines() if ln.strip()] if raw_req and raw_req != "-" else []
@@ -880,7 +880,7 @@ def render_formation_detail_card(
             f":blue-badge[{len(req_lines)} dokumen]"
         )
         if not req_lines:
-            st.caption("Belum ada rincian persyaratan administrasi pada data formasi ini.")
+            st.caption("Tidak tersedia.")
         else:
             for idx_line, line in enumerate(req_lines, start=1):
                 # Ekstrak nomor urut dan tag [WAJIB ...] bila tersedia
@@ -907,12 +907,10 @@ def render_formation_detail_card(
 def _render_saved_comparison_section(df_saved: pd.DataFrame) -> None:
     """Merender perbandingan berdampingan (side-by-side) untuk 2 formasi yang sudah disimpan."""
     with st.container(border=True):
-        st.markdown("**:material/compare_arrows: Bandingkan 2 Formasi Tersimpan (Side-by-Side)**")
+        st.markdown("**:material/compare_arrows: Bandingkan 2 Formasi**")
         if len(df_saved) < 2:
             st.info(
-                "Simpan minimal **2 formasi** (dari pencarian yang sama maupun berbeda) untuk membandingkan "
-                "kuota, estimasi gaji, penempatan, cakupan jurusan, dan syarat dokumen secara berdampingan.",
-                title="Simpan Minimal 2 Formasi untuk Membandingkan",
+                "Simpan minimal **2 formasi** untuk membandingkan.",
                 icon=":material/compare_arrows:",
             )
             return
@@ -1036,7 +1034,7 @@ def _render_saved_comparison_section(df_saved: pd.DataFrame) -> None:
         )
 
         with st.expander(
-            ":material/splitscreen: Lihat Rincian Deskripsi & Dokumen Persyaratan Berdampingan (A vs B)",
+            ":material/splitscreen: Detail & Persyaratan (A vs B)",
             expanded=False,
         ):
             col_det_a, col_det_b = st.columns(2)
@@ -1053,17 +1051,10 @@ def _render_saved_formations_panel() -> None:
     """Merender menu khusus 'Formasi Tersimpan' agar formasi lintas pencarian mudah dilihat dalam satu tempat."""
     saved_map: Dict[str, Dict[str, Any]] = st.session_state.get("saved_formations", {})
     st.subheader(":material/bookmarks: Formasi Tersimpan")
-    st.caption(
-        "Semua formasi yang Anda simpan dari berbagai pencarian berkumpul di sini. "
-        "Anda dapat membandingkan detail, menghapus item, atau mengunduh sekaligus."
-    )
 
     if not saved_map:
         st.info(
-            "Belum ada formasi yang disimpan.\n\n"
-            "Cara menyimpan: buka **Detail Formasi** lalu klik **Simpan Formasi**, atau centang baris "
-            "pada tabel hasil pencarian lalu klik **Simpan Formasi Tercentang**.",
-            title="Daftar Formasi Tersimpan Masih Kosong",
+            "Belum ada formasi tersimpan. Simpan dari **Detail Formasi** atau centang baris di tabel.",
             icon=":material/bookmark_border:",
         )
     else:
@@ -1146,9 +1137,9 @@ def _render_saved_formations_panel() -> None:
 
         _render_saved_comparison_section(df_saved)
 
-        st.markdown("**:material/fact_check: Lihat Detail / Hapus Formasi Tersimpan**")
+        st.markdown("**:material/fact_check: Detail Tersimpan**")
         chosen_saved_idx = st.selectbox(
-            "Pilih Formasi Tersimpan",
+            "Pilih Formasi",
             options=list(range(len(df_saved))),
             format_func=lambda i: (
                 f"{i + 1}. {df_saved.iloc[i].get('Jabatan', '-')} — "
@@ -1165,7 +1156,7 @@ def _render_saved_formations_panel() -> None:
             )
 
         st.divider()
-        st.markdown("**:material/download: Unduh Seluruh Formasi Tersimpan**")
+        st.markdown("**:material/download: Ekspor Tersimpan**")
         saved_meta = {
             "resolved_pendidikan": "FORMASI_TERSIMPAN",
             "total_records": len(df_saved),
@@ -1208,9 +1199,9 @@ def _render_saved_formations_panel() -> None:
                 key="dl_saved_json",
             )
 
-    with st.expander(":material/sync_saved_locally: Cadangkan / Pulihkan Daftar Tersimpan (JSON)", expanded=False):
+    with st.expander(":material/sync_saved_locally: Cadangkan / Pulihkan (JSON)", expanded=False):
         st.caption(
-            "Unduh file cadangan `.json` agar daftar formasi tersimpan Anda tidak hilang saat tab browser ditutup atau di-refresh."
+            "Ekspor/impor file `.json` agar daftar tersimpan aman."
         )
         if saved_map:
             backup_bytes = json.dumps(list(saved_map.values()), ensure_ascii=False, indent=2).encode("utf-8")
@@ -1462,7 +1453,7 @@ def _render_national_progress_banner(
 
     with st.container(border=True, key="national_progress_card"):
         left_badge = (
-            ":orange-badge[:material/science: Mode Simulasi]"
+            ":orange-badge[:material/science: Simulasi]"
             if is_demo
             else (
                 f":blue-badge[:material/event: {event_name}]"
@@ -1473,13 +1464,11 @@ def _render_national_progress_banner(
         if compare_to_national:
             raw_pct = (total_kuota / target) * 100.0
             pct_str = f"{raw_pct:.1f}".replace(".", ",")
-            right_badge = (
-                f":green-badge[:material/trending_up: {pct_str}% dari {format_ribuan(target)}]"
-            )
+            right_badge = f":green-badge[{pct_str}%]"
         elif is_demo:
-            right_badge = ":orange-badge[:material/science: Data Simulasi]"
+            right_badge = ":orange-badge[Simulasi]"
         else:
-            right_badge = ":blue-badge[:material/cloud_done: Data Live BKN]"
+            right_badge = ":blue-badge[Live BKN]"
 
         with st.container(
             horizontal=True,
@@ -1487,7 +1476,7 @@ def _render_national_progress_banner(
             vertical_alignment="center",
             gap="small",
         ):
-            left_md = "**:material/monitoring: Progres Formasi Masuk SSCASN 2026**"
+            left_md = "**:material/monitoring: Progres Formasi 2026**"
             if left_badge:
                 left_md = f"{left_md} &nbsp; {left_badge}"
             st.markdown(left_md)
@@ -1498,37 +1487,27 @@ def _render_national_progress_banner(
             if total_kuota <= target:
                 remaining = target - total_kuota
                 progress_text = (
-                    f"**{format_ribuan(total_kuota)}** dari **{format_ribuan(target)}** kuota formasi "
-                    f"sudah masuk (**{pct_str}%**) — sisa **{format_ribuan(remaining)}** kuota belum tayang"
+                    f"**{format_ribuan(total_kuota)} / {format_ribuan(target)}** "
+                    f"kuota (sisa **{format_ribuan(remaining)}**)"
                 )
             else:
                 excess = total_kuota - target
                 progress_text = (
-                    f"**{format_ribuan(total_kuota)}** dari **{format_ribuan(target)}** kuota formasi "
-                    f"sudah masuk (**{pct_str}%** — +{format_ribuan(excess)} di atas target awal)"
+                    f"**{format_ribuan(total_kuota)} / {format_ribuan(target)}** "
+                    f"kuota (+{format_ribuan(excess)})"
                 )
             st.progress(bar_val, text=progress_text)
             st.caption(
-                f":material/list_alt: **{format_ribuan(total_rows)} baris/entri formasi** "
-                f"(sesuai tampilan portal SSCASN) &nbsp;•&nbsp; "
-                f":material/apartment: **{format_ribuan(total_instansi)} instansi** tayang &nbsp;•&nbsp; "
-                f":material/work: **{format_ribuan(total_jabatan)} jabatan** &nbsp;•&nbsp; "
-                "*Sinkron otomatis tiap 15 menit dari API BKN*"
+                f":material/list_alt: **{format_ribuan(total_rows)}** formasi &nbsp;•&nbsp; "
+                f":material/apartment: **{format_ribuan(total_instansi)}** instansi &nbsp;•&nbsp; "
+                f":material/work: **{format_ribuan(total_jabatan)}** jabatan"
             )
         else:
-            extra_note = (
-                ""
-                if is_demo
-                else (
-                    f" &nbsp;•&nbsp; *Pilih **Seleksi CASN Nasional 2026** atau **Semua Event Seleksi** "
-                    f"untuk progres terhadap target nasional {format_ribuan(target)}*"
-                )
-            )
             st.caption(
-                f":material/groups: **{format_ribuan(total_kuota)} kuota/kursi** &nbsp;•&nbsp; "
-                f":material/list_alt: **{format_ribuan(total_rows)} baris/entri formasi** &nbsp;•&nbsp; "
-                f":material/apartment: **{format_ribuan(total_instansi)} instansi** tayang &nbsp;•&nbsp; "
-                f":material/work: **{format_ribuan(total_jabatan)} jabatan**{extra_note}"
+                f":material/groups: **{format_ribuan(total_kuota)}** kuota &nbsp;•&nbsp; "
+                f":material/list_alt: **{format_ribuan(total_rows)}** formasi &nbsp;•&nbsp; "
+                f":material/apartment: **{format_ribuan(total_instansi)}** instansi &nbsp;•&nbsp; "
+                f":material/work: **{format_ribuan(total_jabatan)}** jabatan"
             )
 
 
@@ -1542,23 +1521,18 @@ if _pending_preset_msg:
 with st.sidebar:
     sidebar_saved_cnt = len(st.session_state.get("saved_formations", {}))
     st.button(
-        f"Formasi Tersimpan ({format_ribuan(sidebar_saved_cnt)})",
+        f"Tersimpan ({format_ribuan(sidebar_saved_cnt)})",
         icon=":material/bookmarks:",
         type="primary" if sidebar_saved_cnt > 0 else "secondary",
         width="stretch",
         key="btn_sidebar_open_saved",
         on_click=_open_saved_tab_callback,
-        help="Buka tab Formasi Tersimpan untuk melihat daftar simpanan dan membandingkan 2 formasi.",
+        help="Lihat & bandingkan formasi tersimpan.",
     )
-    st.divider()
     user_presets: List[Dict[str, str]] = st.session_state.get("user_quick_presets", [])
-    st.subheader(f":material/bolt: Pintasan 1-Klik ({len(user_presets)}/{MAX_QUICK_PRESETS})")
-    if not user_presets:
-        st.caption(
-            "Belum ada pintasan tersimpan. Atur filter di bawah lalu centang "
-            "**Simpan sebagai Pintasan 1-Klik** sebelum klik **Cari**."
-        )
-    else:
+    if user_presets:
+        st.divider()
+        st.subheader(f":material/bolt: Pintasan ({len(user_presets)}/{MAX_QUICK_PRESETS})")
         for idx_q, preset_item in enumerate(user_presets):
             with st.container(
                 horizontal=True,
@@ -1576,7 +1550,7 @@ with st.sidebar:
                     wrap=True,
                     on_click=_apply_quick_preset,
                     args=(preset_item,),
-                    help=f"Klik 1x untuk langsung mencari: {preset_item['label']}",
+                    help=f"Cari cepat: {preset_item['label']}",
                 )
                 st.button(
                     ":material/delete:",
@@ -1585,14 +1559,11 @@ with st.sidebar:
                     width="content",
                     on_click=_delete_quick_preset,
                     args=(idx_q,),
-                    help="Hapus pintasan 1-klik ini",
+                    help="Hapus pintasan",
                 )
 
     st.divider()
-    st.subheader(":material/travel_explore: Parameter Pencarian")
-    st.caption(
-        "Pilih atau ketik kualifikasi pendidikan dan filter opsional, lalu klik **Cari & Tarik Data Formasi**."
-    )
+    st.subheader(":material/search: Pencarian")
 
     active_spf_for_opts = st.session_state.get("input_spf_url_2026", DEFAULT_SPF_URL)
     active_demo_for_opts = bool(st.session_state.get("toggle_demo_mode", False))
@@ -1621,10 +1592,7 @@ with st.sidebar:
         index=0,
         format_func=lambda eid: event_label_map.get(eid, eid),
         key="select_event_id",
-        help=(
-            "Pilih event seleksi BKN 2026 (default: Seleksi CASN Nasional 2026 seperti portal resmi SSCASN). "
-            "Pilih 'Semua Event Seleksi' untuk menggabungkan seluruh event aktif."
-        ),
+        help="Pilih event seleksi aktif (default: CASN Nasional 2026).",
     )
     selected_event_name = event_label_map.get(selected_event_id, "")
     st.session_state["_active_event_name"] = selected_event_name
@@ -1639,88 +1607,98 @@ with st.sidebar:
         "Kualifikasi Pendidikan",
         options=pendidikan_options,
         index=None,
-        placeholder="Ketik jurusan, misal: S-1 Akuntansi, S-1 Ilmu Hukum",
+        placeholder="Contoh: S-1 Akuntansi, SLTA...",
         accept_new_options=True,
         filter_mode="contains",
         on_change="ignore",
         key="select_pendidikan_v3",
-        help=(
-            "Ketik kata kunci jurusan untuk memunculkan seluruh pilihan resmi di dropdown, "
-            "kosongkan untuk semua jurusan, atau ketik bebas lalu tekan Enter."
-        ),
+        help="Ketik jurusan atau kosongkan untuk semua.",
     )
     pendidikan_input = (pendidikan_selected or "").strip()
     selected_candidate_code = ""
 
-    st.divider()
-    st.subheader(":material/filter_alt: Filter Tambahan (Opsional)")
-
-    jenis_pengadaan = st.selectbox(
-        "Jenis Pengadaan",
-        options=list(JENIS_PENGADAAN_OPTIONS.keys()),
-        index=0,
-        key="select_jenis_pengadaan",
-        on_change="ignore",
-    )
-    jenis_formasi = st.selectbox(
-        "Jenis Formasi",
-        options=list(JENIS_FORMASI_OPTIONS.keys()),
-        index=0,
-        key="select_jenis_formasi",
-        on_change="ignore",
-    )
     instansi_options, jabatan_options = load_instansi_jabatan_options(
         spf_url=active_spf_for_opts,
         is_demo=active_demo_for_opts,
         event_id=selected_event_id,
     )
-    instansi_selected = st.selectbox(
-        "Nama Instansi",
-        options=instansi_options,
-        index=None,
-        placeholder="Ketik instansi, misal: Kementerian Keuangan, BRIN",
-        accept_new_options=True,
-        filter_mode="contains",
-        on_change="ignore",
-        key="input_instansi",
-        help="Pilih dari rekomendasi instansi atau ketik kata kunci bebas lalu tekan Enter.",
+    _opt_active_cnt = sum(
+        [
+            bool(
+                st.session_state.get("select_jenis_pengadaan", "Semua Pengadaan")
+                != "Semua Pengadaan"
+            ),
+            bool(
+                st.session_state.get("select_jenis_formasi", "Semua Jenis Formasi")
+                != "Semua Jenis Formasi"
+            ),
+            bool(str(st.session_state.get("input_instansi") or "").strip()),
+            bool(str(st.session_state.get("input_jabatan") or "").strip()),
+        ]
     )
-    instansi_input = (instansi_selected or "").strip()
+    _opt_exp_label = (
+        f":material/filter_alt: Filter Opsional ({_opt_active_cnt} aktif)"
+        if _opt_active_cnt > 0
+        else ":material/filter_alt: Filter Opsional"
+    )
+    with st.expander(_opt_exp_label, expanded=_opt_active_cnt > 0):
+        jenis_pengadaan = st.selectbox(
+            "Jenis Pengadaan",
+            options=list(JENIS_PENGADAAN_OPTIONS.keys()),
+            index=0,
+            key="select_jenis_pengadaan",
+            on_change="ignore",
+        )
+        jenis_formasi = st.selectbox(
+            "Jenis Formasi",
+            options=list(JENIS_FORMASI_OPTIONS.keys()),
+            index=0,
+            key="select_jenis_formasi",
+            on_change="ignore",
+        )
+        instansi_selected = st.selectbox(
+            "Nama Instansi",
+            options=instansi_options,
+            index=None,
+            placeholder="Contoh: Kemenkeu, BRIN",
+            accept_new_options=True,
+            filter_mode="contains",
+            on_change="ignore",
+            key="input_instansi",
+            help="Pilih atau ketik kata kunci instansi.",
+        )
+        instansi_input = (instansi_selected or "").strip()
 
-    jabatan_selected = st.selectbox(
-        "Nama Jabatan",
-        options=jabatan_options,
-        index=None,
-        placeholder="Ketik jabatan, misal: Pranata Komputer, Peneliti",
-        accept_new_options=True,
-        filter_mode="contains",
-        on_change="ignore",
-        key="input_jabatan",
-        help="Pilih dari rekomendasi jabatan atau ketik kata kunci bebas lalu tekan Enter.",
-    )
-    jabatan_input = (jabatan_selected or "").strip()
+        jabatan_selected = st.selectbox(
+            "Nama Jabatan",
+            options=jabatan_options,
+            index=None,
+            placeholder="Contoh: Pranata Komputer, Peneliti",
+            accept_new_options=True,
+            filter_mode="contains",
+            on_change="ignore",
+            key="input_jabatan",
+            help="Pilih atau ketik kata kunci jabatan.",
+        )
+        jabatan_input = (jabatan_selected or "").strip()
 
     presets_count_now = len(st.session_state.get("user_quick_presets", []))
     presets_is_full = presets_count_now >= MAX_QUICK_PRESETS
     st.checkbox(
-        f"Simpan sebagai Pintasan 1-Klik ({presets_count_now}/{MAX_QUICK_PRESETS})",
+        f"Simpan pintasan ({presets_count_now}/{MAX_QUICK_PRESETS})",
         value=not presets_is_full,
         key="chk_save_quick_preset",
         disabled=presets_is_full,
         on_change="ignore",
-        help=(
-            f"Maksimal {MAX_QUICK_PRESETS} pintasan penuh — hapus salah satu di atas jika ingin mengganti."
-            if presets_is_full
-            else f"Centang sebelum klik Cari untuk menyimpan kombinasi filter ini ke browser Anda (maksimal {MAX_QUICK_PRESETS})."
-        ),
+        help=f"Maksimal {MAX_QUICK_PRESETS} pintasan tersimpan di browser.",
     )
     if presets_is_full:
         st.caption(
-            f":material/info: Kuota Pintasan 1-Klik penuh ({MAX_QUICK_PRESETS}/{MAX_QUICK_PRESETS}). Hapus salah satu di atas untuk mengganti."
+            f":material/info: Pintasan penuh ({MAX_QUICK_PRESETS}/{MAX_QUICK_PRESETS})."
         )
 
     search_submitted = st.button(
-        "Cari & Tarik Data Formasi",
+        "Cari Formasi",
         icon=":material/search:",
         type="primary",
         width="stretch",
@@ -1729,62 +1707,59 @@ with st.sidebar:
     )
 
     st.divider()
-    with st.expander(":material/tune: Pengaturan Lanjutan & API", expanded=False):
+    with st.expander(":material/tune: Pengaturan Lanjutan", expanded=False):
         demo_mode = st.toggle(
-            "Gunakan Mode Simulasi (Demo Offline)",
+            "Mode Simulasi (Offline)",
             value=False,
             key="toggle_demo_mode",
-            help=(
-                "Aktifkan untuk menguji seluruh fitur eksplorasi tabel, checkbox shortlist, "
-                "dan ekspor file menggunakan data simulasi CASN apabila portal BKN sedang tutup."
-            ),
+            help="Gunakan data contoh offline.",
         )
         force_refresh_api = st.checkbox(
-            "Paksa Tarik Ulang dari Server BKN (Abaikan Cache 15 Menit)",
+            "Tarik Ulang (Abaikan Cache)",
             value=False,
             key="chk_force_refresh",
-            help="Dilindungi cooldown otomatis 2 menit agar server BKN tidak terbebani saat dipakai banyak pengguna.",
+            help="Cooldown 2 menit agar server BKN tetap ringan.",
         )
         spf_url_input = st.text_input(
-            "URL Endpoint Formasi (SPF)",
+            "Endpoint Formasi (SPF)",
             value=DEFAULT_SPF_URL,
             key="input_spf_url_2026",
-            help="Hanya menerima URL HTTPS resmi domain *.bkn.go.id untuk keamanan publik.",
+            help="Wajib HTTPS domain resmi *.bkn.go.id.",
         )
         ref_pend_url_input = st.text_input(
-            "URL Endpoint Referensi Pendidikan (Opsional / Legacy)",
+            "Endpoint Pendidikan (Legacy)",
             value=DEFAULT_REF_PENDIDIKAN_URL,
             key="input_ref_url_2026",
         )
         manual_kode_pend = st.text_input(
-            "Override Kode Pendidikan (kode_ref_pend Legacy)",
+            "Kode Pendidikan Manual",
             value="",
-            placeholder="Kosongkan untuk endpoint 2026",
+            placeholder="Kosongkan untuk API 2026",
             key="input_manual_kode",
-            help="Hanya digunakan untuk skema API paginasi tahun lama yang mewajibkan kode_ref_pend numerik.",
+            help="Khusus API legacy berbasis kode_ref_pend.",
         )
         delay_range = st.slider(
-            "Jeda Sopan Antar-Halaman (Detik)",
+            "Jeda Halaman (detik)",
             min_value=0.3,
             max_value=3.0,
             value=(MIN_DELAY_SECONDS, MAX_DELAY_SECONDS),
             step=0.1,
             key="slider_delay",
-            help="Jeda acak antar halaman paginasi agar aman dari pemblokiran server.",
+            help="Jeda acak antar halaman.",
         )
         max_pages_limit = st.number_input(
-            "Batas Maksimum Halaman (0 = Semua)",
+            "Maks. Halaman (0 = Semua)",
             min_value=0,
             max_value=1000,
             value=0,
             step=5,
             key="input_max_pages",
-            help="Biarkan 0 untuk menarik seluruh halaman sampai selesai.",
+            help="0 untuk menarik seluruh halaman.",
         )
         extra_params_raw = st.text_input(
-            "Parameter Query Tambahan (JSON)",
+            "Query Tambahan (JSON)",
             value="",
-            placeholder='Contoh: {"instansi_id": "..."}',
+            placeholder='{"instansi_id": "..."}',
             key="input_extra_params",
         )
 
@@ -1792,11 +1767,8 @@ with st.sidebar:
 # ============================================================================
 # 5. HEADER UTAMA & EKSEKUSI PENARIKAN API DENGAN PROGRES REAL-TIME
 # ============================================================================
-st.title("SSCASN Interactive Formation Explorer")
-st.caption(
-    "Eksplorasi seluruh data formasi CASN / CPNS / PPPK lintas halaman dalam satu tabel interaktif, "
-    "saring secara instan di sisi klien, centang formasi incaran (shortlist), dan unduh ke CSV, Excel (.xlsx), atau JSON."
-)
+st.title("SSCASN Formation Explorer")
+st.caption("Cari, saring, bandingkan, dan ekspor formasi CASN 2026.")
 national_progress_slot = st.container()
 
 auto_triggered = bool(st.session_state.pop("_auto_trigger_search", False))
@@ -1823,10 +1795,10 @@ if search_submitted or auto_triggered:
 
     if valid_json_params:
         effective_pendidikan_query = selected_candidate_code or pendidikan_input
-        st.toast("Memulai penarikan data formasi SSCASN...", icon=":material/sync:")
+        st.toast("Menarik data formasi...", icon=":material/sync:")
 
-        with st.status("Sedang menarik data formasi dari portal SSCASN...", expanded=True) as status_box:
-            progress_bar = st.progress(0.0, text="Menyiapkan koneksi dan resolusi parameter...")
+        with st.status("Menarik data SSCASN...", expanded=True) as status_box:
+            progress_bar = st.progress(0.0, text="Menyiapkan koneksi...")
             progress_log = st.empty()
 
             def _update_ui_progress(prog: PaginationProgress) -> None:
@@ -1872,7 +1844,7 @@ if search_submitted or auto_triggered:
                 )
 
                 loading_skeleton_slot.empty()
-                progress_bar.progress(1.0, text="Selesai! Seluruh data berhasil dimuat ke memori.")
+                progress_bar.progress(1.0, text="Selesai.")
                 st.session_state["df_formations"] = df_result
                 st.session_state["search_meta"] = meta_result
                 st.session_state["table_version"] += 1
@@ -1898,18 +1870,17 @@ if search_submitted or auto_triggered:
                     st.query_params.clear()
                     st.query_params.update(new_qp)
 
-                mode_badge = " (mode simulasi)" if meta_result.get("demo_mode") else ""
+                mode_badge = " (simulasi)" if meta_result.get("demo_mode") else ""
                 status_box.update(
                     label=(
-                        f"Berhasil memuat {format_ribuan(len(df_result))} formasi{mode_badge} "
-                        f"dari {meta_result.get('pages_fetched', 1)} halaman "
-                        f"dalam {meta_result.get('elapsed_seconds', 0)} detik"
+                        f"Memuat {format_ribuan(len(df_result))} formasi{mode_badge} "
+                        f"({meta_result.get('elapsed_seconds', 0)} dtk)"
                     ),
                     state="complete",
                     expanded=False,
                 )
                 st.toast(
-                    f"Berhasil memuat {format_ribuan(len(df_result))} formasi!",
+                    f"Memuat {format_ribuan(len(df_result))} formasi!",
                     icon=":material/check_circle:",
                 )
                 # Otomatis tutup sidebar setelah pencarian berhasil HANYA pada tampilan mobile (<= 768px)
@@ -2060,12 +2031,8 @@ with tab_explore:
 
     if df_master is None:
         st.info(
-            "Pilih **Kualifikasi Pendidikan** dan filter opsional di panel sebelah kiri lalu klik "
-            "**Cari & Tarik Data Formasi**.\n\n"
-            "Tips: Centang **Simpan sebagai Pintasan 1-Klik** sebelum mencari untuk membuat tombol "
-            f"pintasan pribadi di browser Anda (maksimal {MAX_QUICK_PRESETS}), atau bookmark URL browser setelah pencarian.",
-            title="Belum Ada Data Formasi Dimuat",
-            icon=":material/info:",
+            "Pilih **Kualifikasi Pendidikan** di sidebar lalu klik **Cari Formasi**.",
+            icon=":material/search:",
         )
         main_user_presets: List[Dict[str, str]] = st.session_state.get("user_quick_presets", [])
         if main_user_presets:
@@ -2081,15 +2048,14 @@ with tab_explore:
                     )
     elif df_master.empty:
         st.warning(
-            "Coba longgarkan filter *Nama Instansi*, *Nama Jabatan*, atau periksa kembali *Kualifikasi Pendidikan*.",
-            title="Tidak Ditemukan Formasi yang Cocok",
+            "Tidak ada formasi yang cocok. Coba ubah atau longgarkan filter.",
             icon=":material/search_off:",
         )
     else:
         mode_badge_md = (
-            ":orange-badge[:material/science: Mode Simulasi Offline]"
+            ":orange-badge[:material/science: Simulasi]"
             if meta_info.get("demo_mode")
-            else ":green-badge[:material/cloud_done: Live API SSCASN BKN]"
+            else ":green-badge[:material/cloud_done: Live BKN]"
         )
         event_badge_md = (
             f" &nbsp; :blue-badge[:material/event: {meta_info.get('event_name')}]"
@@ -2097,9 +2063,8 @@ with tab_explore:
             else ""
         )
         st.markdown(
-            f"{mode_badge_md}{event_badge_md} &nbsp; **Kualifikasi:** `{meta_info.get('resolved_pendidikan', '-')}` "
-            f"&nbsp;|&nbsp; **Total Ditarik:** `{format_ribuan(meta_info.get('raw_fetched_count', len(df_master)))}` baris "
-            f"({meta_info.get('pages_fetched', 1)} halaman, {meta_info.get('elapsed_seconds', 0)} detik)"
+            f"{mode_badge_md}{event_badge_md} &nbsp; `{meta_info.get('resolved_pendidikan', '-')}` "
+            f"&nbsp;•&nbsp; {meta_info.get('elapsed_seconds', 0)} dtk"
         )
 
         kpi_placeholder = st.container()
@@ -2108,27 +2073,27 @@ with tab_explore:
         # FR-3.2: Panel Filter Kata Kunci Lokal & Range Slider Gaji Interaktif
         # ------------------------------------------------------------------------
         with st.container(border=True):
-            st.markdown("**:material/bolt: Filter & Pengurutan Instan (Client-Side — Tanpa Reload API)**")
+            st.markdown("**:material/bolt: Filter Hasil**")
             f_col1, f_col2, f_col3 = st.columns([2.2, 1.5, 1.3])
             with f_col1:
                 client_keyword = st.text_input(
-                    "Cari Cepat Lokasi, Unit Penempatan, Jabatan, atau Instansi",
+                    "Kata kunci",
                     value="",
-                    placeholder="Ketik kata kunci (misal: Bandung, Direktorat Pajak, Pranata, Cumlaude)...",
+                    placeholder="Lokasi, jabatan, instansi...",
                     key="client_keyword_search",
                 )
             with f_col2:
                 available_instansi = sorted(df_master["Instansi"].dropna().unique().tolist())
                 selected_instansi_filter = st.multiselect(
-                    "Saring Instansi Tertentu",
+                    "Instansi",
                     options=available_instansi,
                     default=[],
-                    placeholder="Semua instansi hasil pencarian",
+                    placeholder="Semua instansi",
                     key="client_instansi_multiselect",
                 )
             with f_col3:
                 sort_choice = st.selectbox(
-                    "Urutkan Berdasarkan",
+                    "Urutkan",
                     options=[
                         "Default (Urutan API)",
                         "Gaji Maksimum Tertinggi",
@@ -2158,36 +2123,33 @@ with tab_explore:
                 v_key = st.session_state["table_version"]
                 if raw_max_salary > 0:
                     salary_range_selected: Tuple[int, int] = st.slider(
-                        "Rentang Ekspektasi Gaji / Take Home Pay (Rp)",
+                        "Rentang Gaji (Rp)",
                         min_value=0,
                         max_value=slider_upper_bound,
                         value=(0, slider_upper_bound),
                         step=slider_step,
                         key=f"client_salary_range_v{v_key}",
-                        help=(
-                            "Geser titik kiri (batas bawah) dan titik kanan (batas atas) untuk menyaring "
-                            "instansi yang rentang gajinya sesuai ekspektasi Anda."
-                        ),
+                        help="Saring instansi sesuai rentang gaji.",
                     )
                     st.caption(
-                        f":material/payments: **Rentang Aktif:** {format_rupiah(salary_range_selected[0]).replace('-', 'Rp 0')} "
-                        f"s.d. {format_rupiah(salary_range_selected[1])}"
+                        f":material/payments: {format_rupiah(salary_range_selected[0]).replace('-', 'Rp 0')} "
+                        f"– {format_rupiah(salary_range_selected[1])}"
                     )
                 else:
                     salary_range_selected = (0, 0)
                     st.caption(
-                        ":material/info: Nominal estimasi gaji belum dicantumkan oleh instansi pada hasil pencarian ini."
+                        ":material/info: Estimasi gaji belum tersedia."
                     )
 
             with s_col2:
                 include_unlisted_salary = st.checkbox(
-                    "Sertakan Formasi yang Belum Mencantumkan Nominal Gaji",
+                    "Sertakan tanpa info gaji",
                     value=True,
                     key="client_include_unlisted_salary",
                     disabled=(raw_max_salary == 0),
                 )
                 only_disabilitas_filter = st.checkbox(
-                    "Hanya Formasi Ramah Penyandang Disabilitas",
+                    "Ramah disabilitas saja",
                     value=False,
                     key="client_only_disabilitas",
                 )
@@ -2211,11 +2173,8 @@ with tab_explore:
         # ------------------------------------------------------------------------
         hdr_col1, hdr_col2 = st.columns([3.2, 1.8], vertical_alignment="bottom")
         with hdr_col1:
-            st.subheader(":material/table_view: Tabel Eksplorasi Formasi")
-            st.caption(
-                "Centang kotak di sisi kiri baris untuk *shortlist*. "
-                "Klik dua kali sel teks panjang (seperti *Deskripsi Pekerjaan*) untuk membaca isi penuhnya."
-            )
+            st.subheader(":material/table_view: Daftar Formasi")
+            st.caption("Centang baris untuk shortlist. Klik 2× sel untuk teks penuh.")
 
         all_available_cols = [c for c in DISPLAY_COLUMNS if c in df_filtered.columns]
         default_cols = [c for c in DEFAULT_VISIBLE_TABLE_COLUMNS if c in all_available_cols]
@@ -2227,15 +2186,11 @@ with tab_explore:
                     url="https://sscasn.bkn.go.id/daftar-formasi/",
                     icon=":material/open_in_new:",
                     type="primary",
-                    help="Buka halaman daftar formasi resmi SSCASN BKN di tab baru (1x klik).",
+                    help="Buka portal SSCASN BKN di tab baru.",
                 )
                 with st.popover(":material/view_column: Atur Kolom"):
                     with st.form("column_picker_form", border=False):
-                        st.markdown("**Pilih Kolom yang Ditampilkan di Layar:**")
-                        st.caption(
-                            "Menyembunyikan kolom di layar mencegah *horizontal scrolling* berlebih. "
-                            "Saat diekspor ke CSV/Excel/JSON, seluruh kolom tetap disertakan lengkap."
-                        )
+                        st.markdown("**Kolom Tabel**")
                         selected_visible_cols = st.multiselect(
                             "Kolom Aktif",
                             options=all_available_cols,
@@ -2243,7 +2198,7 @@ with tab_explore:
                             key="multiselect_visible_columns_v2",
                             label_visibility="collapsed",
                         )
-                        st.form_submit_button("Terapkan Kolom", type="primary", width="stretch")
+                        st.form_submit_button("Terapkan", type="primary", width="stretch")
 
         active_display_cols = (
             [c for c in all_available_cols if c in selected_visible_cols]
@@ -2259,11 +2214,7 @@ with tab_explore:
             df_table_view if use_fast_arrow_grid else style_formations_for_grid(df_table_view)
         )
         if use_fast_arrow_grid:
-            st.caption(
-                f":material/speed: **Mode performa tinggi aktif** ({format_ribuan(len(df_table_view))} baris > "
-                f"{format_ribuan(STYLER_MAX_ROWS)}): tabel dirender menggunakan *Apache Arrow Virtualization* agar "
-                "tetap ringan untuk ratusan ribu formasi."
-            )
+            st.caption(":material/speed: Mode cepat aktif untuk data besar.")
 
         kuota_fmt = "%,d" if use_fast_arrow_grid else None
         rupiah_fmt = "Rp %,d" if use_fast_arrow_grid else None
@@ -2346,41 +2297,36 @@ with tab_explore:
             )
             with kpi_grid.cell():
                 st.metric(
-                    label="Total Formasi Ditampilkan",
+                    label="Total Formasi",
                     value=format_ribuan(total_formations_shown),
                     icon=":material/list_alt:",
                 )
-                st.caption(
-                    f"Dari {format_ribuan(len(df_master))} hasil pencarian utama"
-                    if total_formations_shown != len(df_master)
-                    else "Seluruh hasil pencarian utama"
-                )
+                if total_formations_shown != len(df_master):
+                    st.caption(f"dari {format_ribuan(len(df_master))}")
             with kpi_grid.cell():
                 st.metric(
-                    label="Total Kuota Kebutuhan",
+                    label="Total Kuota",
                     value=format_ribuan(total_quota_shown),
                     icon=":material/groups:",
                 )
-                st.caption("Total alokasi kursi yang dibuka")
             with kpi_grid.cell():
                 st.metric(
-                    label="Instansi Membuka Lowongan",
+                    label="Total Instansi",
                     value=format_ribuan(unique_agencies_shown),
                     icon=":material/account_balance:",
                 )
-                st.caption("Kementerian, lembaga, & pemda")
             with kpi_grid.cell():
                 st.metric(
-                    label="Formasi Terpilih (Shortlist)",
+                    label="Shortlist",
                     value=format_ribuan(shortlisted_count),
                     icon=":material/bookmark_star:",
                 )
                 if shortlisted_count > 0:
                     st.caption(
-                        f":green-badge[:material/check_circle: {format_ribuan(shortlisted_quota)} Kuota Terpilih]"
+                        f":green-badge[{format_ribuan(shortlisted_quota)} kuota]"
                     )
                 else:
-                    st.caption("Centang baris tabel untuk memilih")
+                    st.caption("Centang tabel")
 
         # Panel Inspeksi Cepat Detail Deskripsi & Persyaratan Administrasi
         # Tanpa on_change="rerun": buka-tutup expander murni di browser (0 loading/request),
@@ -2389,18 +2335,15 @@ with tab_explore:
             @st.fragment
             def _render_detail_inspector_fragment(df_scope: pd.DataFrame, table_ver: int) -> None:
                 with st.expander(
-                    ":material/fact_check: Lihat Detail Deskripsi Pekerjaan & Persyaratan Administrasi per Formasi",
+                    ":material/fact_check: Detail & Persyaratan Formasi",
                     expanded=False,
                 ):
                     max_inspect_options = min(len(df_scope), 300)
                     if len(df_scope) > max_inspect_options:
-                        st.caption(
-                            f"Menampilkan {max_inspect_options} pilihan teratas. Gunakan kotak *Cari Cepat* di atas "
-                            "untuk mempersempit daftar bila formasi yang dicari belum muncul di pilihan ini."
-                        )
+                        st.caption(f"Menampilkan {max_inspect_options} teratas. Gunakan Kata kunci untuk mempersempit.")
                     inspect_indices = list(range(max_inspect_options))
                     chosen_inspect_idx = st.selectbox(
-                        "Pilih Formasi untuk Membaca Rincian Persyaratan Dokumennya",
+                        "Pilih Formasi",
                         options=inspect_indices,
                         format_func=lambda i: (
                             f"{i + 1}. {df_scope.iloc[i].get('Jabatan', '-')} — "
@@ -2419,7 +2362,7 @@ with tab_explore:
         if shortlisted_count > 0:
             with st.container(horizontal=True):
                 if st.button(
-                    f"Simpan {format_ribuan(shortlisted_count)} Formasi Tercentang ke Menu Tersimpan",
+                    f"Simpan {format_ribuan(shortlisted_count)} Terpilih",
                     icon=":material/bookmark_add:",
                     type="primary",
                     key="btn_save_shortlist_batch",
@@ -2427,20 +2370,19 @@ with tab_explore:
                     added_cnt = _save_dataframe_rows(df_selected)
                     if added_cnt > 0:
                         st.toast(
-                            f"{format_ribuan(added_cnt)} formasi baru ditambahkan! "
-                            "Buka tab 'Formasi Tersimpan' di atas halaman.",
+                            f"{format_ribuan(added_cnt)} formasi baru ditambahkan!",
                             icon=":material/bookmarks:",
                         )
                     else:
                         st.toast(
-                            "Seluruh formasi tercentang sudah ada di Formasi Tersimpan.",
+                            "Sudah ada di Formasi Tersimpan.",
                             icon=":material/info:",
                         )
                     st.session_state["nav_main_menu"] = "explore"
                     st.rerun()
                 if len(st.session_state.get("saved_formations", {})) > 0:
                     st.button(
-                        "Buka Tab Formasi Tersimpan",
+                        "Lihat Tersimpan",
                         icon=":material/bookmarks:",
                         type="secondary",
                         key="btn_goto_saved_from_shortlist",
@@ -2449,8 +2391,7 @@ with tab_explore:
 
             with st.container(border=True):
                 st.markdown(
-                    f"**:material/bookmark_star: Pratinjau Shortlist & Persyaratan Administrasi Lengkap "
-                    f"({format_ribuan(shortlisted_count)} Formasi — Total {format_ribuan(shortlisted_quota)} Kuota)**"
+                    f"**:material/bookmark_star: Shortlist ({format_ribuan(shortlisted_count)} formasi • {format_ribuan(shortlisted_quota)} kuota)**"
                 )
                 preview_cols = [
                     c
@@ -2473,13 +2414,11 @@ with tab_explore:
                     alt="Tabel pratinjau daftar formasi shortlist terpilih",
                 )
 
-                st.markdown(
-                    "**Rincian Deskripsi Pekerjaan & Persyaratan Administrasi Item Terpilih (Klik untuk Membuka):**"
-                )
+                st.markdown("**Detail Terpilih:**")
                 max_cards = min(len(df_selected), 50)
                 if len(df_selected) > max_cards:
                     st.caption(
-                        f"Menampilkan {max_cards} kartu detail pertama dari {format_ribuan(len(df_selected))} baris terpilih."
+                        f"Menampilkan {max_cards} dari {format_ribuan(len(df_selected))} baris terpilih."
                     )
                 for item_no, (_, row) in enumerate(df_selected.iloc[:max_cards].iterrows(), start=1):
                     exp_item_label = (
@@ -2494,7 +2433,7 @@ with tab_explore:
         # FR-4: Dual-Mode Export Engine (Deferred On-Click Callables — 0 RAM/CPU saat idle!)
         # ------------------------------------------------------------------------
         st.divider()
-        st.subheader(":material/download: Panel Unduh Data (Dual-Mode Exporter)")
+        st.subheader(":material/download: Ekspor Data")
 
         pendidikan_slug = str(meta_info.get("resolved_pendidikan", "formasi"))
         exp_col_all, exp_col_sel = st.columns(2)
@@ -2503,10 +2442,7 @@ with tab_explore:
         with exp_col_all:
             with st.container(border=True, height="stretch"):
                 st.markdown(
-                    f"**:material/inventory_2: Unduh Semua Hasil Filter ({format_ribuan(total_formations_shown)} Formasi)**"
-                )
-                st.caption(
-                    "Mengekspor seluruh baris & seluruh kolom sesuai pencarian utama serta filter lokal."
+                    f"**:material/inventory_2: Semua Hasil ({format_ribuan(total_formations_shown)})**"
                 )
 
                 has_filtered_rows = not df_filtered.empty
@@ -2515,7 +2451,7 @@ with tab_explore:
                 b_all1, b_all2, b_all3 = st.columns(3)
                 with b_all1:
                     st.download_button(
-                        label="CSV (.csv)",
+                        label="CSV",
                         icon=":material/csv:",
                         data=(lambda: to_csv_bytes(df_filtered)) if has_filtered_rows else b"",
                         file_name=build_export_filename(
@@ -2530,7 +2466,7 @@ with tab_explore:
                     )
                 with b_all2:
                     st.download_button(
-                        label="Excel (.xlsx)",
+                        label="Excel",
                         icon=":material/table:",
                         data=(
                             lambda: to_excel_bytes(
@@ -2551,7 +2487,7 @@ with tab_explore:
                     )
                 with b_all3:
                     st.download_button(
-                        label="JSON (.json)",
+                        label="JSON",
                         icon=":material/data_object:",
                         data=(
                             lambda: to_json_bytes(df_filtered, include_metadata=meta_info)
@@ -2575,16 +2511,11 @@ with tab_explore:
                 has_selection = shortlisted_count > 0
                 if has_selection:
                     st.markdown(
-                        f"**:material/bookmark_added: Unduh {format_ribuan(shortlisted_count)} Formasi Terpilih (Shortlist)**"
-                    )
-                    st.caption(
-                        f"Mengekspor khusus **{format_ribuan(shortlisted_count)} baris formasi** yang Anda centang pada tabel di atas."
+                        f"**:material/bookmark_added: Shortlist ({format_ribuan(shortlisted_count)})**"
                     )
                 else:
-                    st.markdown("**:material/bookmark_border: Unduh Formasi Terpilih (Shortlist)**")
-                    st.caption(
-                        "Centang minimal **1 baris** menggunakan kotak di sisi kiri tabel untuk mengaktifkan unduhan *shortlist*."
-                    )
+                    st.markdown("**:material/bookmark_border: Shortlist**")
+                    st.caption("Centang baris di tabel dulu.")
 
                 st.space("stretch")
                 b_sel1, b_sel2, b_sel3 = st.columns(3)
