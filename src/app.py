@@ -152,7 +152,7 @@ st.html(
     }
     .st-key-explore_kpi_grid [data-testid="stMetricLabel"] p,
     .st-key-saved_kpi_grid [data-testid="stMetricLabel"] p {
-        font-size: 1.08rem !important;
+        font-size: 16px !important;
         font-weight: 700 !important;
         line-height: 1.3 !important;
     }
@@ -178,9 +178,9 @@ st.html(
     .st-key-main_nav_tabs [data-testid="stTab"] {
         flex: 1 1 50% !important;
         justify-content: center !important;
-        min-height: 3.65rem !important;
+        min-height: 3.3rem !important;
         height: auto !important;
-        padding: 0.75rem 1.15rem !important;
+        padding: 0.7rem 1.1rem !important;
         border-radius: 0.75rem !important;
         transition: all 0.18s ease !important;
         white-space: normal !important;
@@ -193,7 +193,7 @@ st.html(
     }
     .st-key-main_nav_tabs [data-testid="stTab"] p,
     .st-key-main_nav_tabs [data-testid="stTab"] p span {
-        font-size: 1.5rem !important;
+        font-size: 18px !important;
         font-weight: 700 !important;
         line-height: 1.25 !important;
         letter-spacing: 0.01em !important;
@@ -292,7 +292,7 @@ st.html(
         }
         .st-key-explore_kpi_grid [data-testid="stMetricLabel"] p,
         .st-key-saved_kpi_grid [data-testid="stMetricLabel"] p {
-            font-size: 0.95rem !important;
+            font-size: 14px !important;
         }
         .st-key-saved_kpi_grid [data-testid="stMetricValue"] {
             font-size: 1.45rem !important;
@@ -307,7 +307,7 @@ st.html(
         }
         .st-key-main_nav_tabs [data-testid="stTab"] p,
         .st-key-main_nav_tabs [data-testid="stTab"] p span {
-            font-size: 1.15rem !important;
+            font-size: 15px !important;
         }
     }
     div[data-testid="stSidebarHeader"] {
@@ -2264,17 +2264,31 @@ with tab_explore:
                     type="primary",
                     help="Buka portal SSCASN BKN di tab baru.",
                 )
-                with st.popover(":material/view_column: Atur Kolom"):
-                    with st.form("column_picker_form", border=False):
-                        st.markdown("**Kolom Tabel**")
-                        selected_visible_cols = st.multiselect(
-                            "Kolom Aktif",
-                            options=all_available_cols,
-                            default=default_cols,
-                            key="multiselect_visible_columns_v2",
-                            label_visibility="collapsed",
+
+        def _col_vis_key(col_name: str) -> str:
+            return f"chk_col_vis_{re.sub(r'[^a-z0-9]+', '_', col_name.lower()).strip('_')}"
+
+        current_col_cnt = sum(
+            1
+            for col_name in all_available_cols
+            if bool(st.session_state.get(_col_vis_key(col_name), col_name in default_cols))
+        )
+        col_exp_label = (
+            f":material/view_column: Atur Kolom ({current_col_cnt}/{len(all_available_cols)})"
+        )
+        with st.expander(col_exp_label, expanded=False):
+            with st.form("column_picker_form", border=False):
+                with st.container(height=210, border=True):
+                    selected_visible_cols = [
+                        col_name
+                        for col_name in all_available_cols
+                        if st.checkbox(
+                            col_name,
+                            value=(col_name in default_cols),
+                            key=_col_vis_key(col_name),
                         )
-                        st.form_submit_button("Terapkan", type="primary", width="stretch")
+                    ]
+                st.form_submit_button("Terapkan", type="primary", width="stretch")
 
         active_display_cols = (
             [c for c in all_available_cols if c in selected_visible_cols]
