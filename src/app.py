@@ -139,16 +139,22 @@ st.html(
     }
     .st-key-explore_kpi_grid [data-testid="stGridCell"] {
         background-color: var(--secondary-background-color) !important;
-        padding: 1.0rem 1.15rem 1.05rem 1.15rem !important;
+        padding: 0.72rem 1.0rem 0.78rem 1.0rem !important;
     }
     .st-key-saved_kpi_grid [data-testid="stGridCell"] {
         background-color: var(--secondary-background-color) !important;
-        padding: 0.75rem 0.95rem 0.8rem 0.95rem !important;
+        padding: 0.7rem 0.95rem 0.75rem 0.95rem !important;
     }
     .st-key-explore_kpi_grid [data-testid="stGridCellContent"],
     .st-key-saved_kpi_grid [data-testid="stGridCellContent"] {
-        justify-content: space-between !important;
-        gap: 0.25rem !important;
+        justify-content: center !important;
+        gap: 0.15rem !important;
+    }
+    .st-key-explore_kpi_grid [data-testid="stMetricLabel"] p,
+    .st-key-saved_kpi_grid [data-testid="stMetricLabel"] p {
+        font-size: 1.08rem !important;
+        font-weight: 700 !important;
+        line-height: 1.3 !important;
     }
     .st-key-national_progress_card {
         background-color: var(--secondary-background-color) !important;
@@ -172,9 +178,9 @@ st.html(
     .st-key-main_nav_tabs [data-testid="stTab"] {
         flex: 1 1 50% !important;
         justify-content: center !important;
-        min-height: 3.4rem !important;
+        min-height: 3.9rem !important;
         height: auto !important;
-        padding: 0.75rem 1.15rem !important;
+        padding: 0.8rem 1.2rem !important;
         border-radius: 0.75rem !important;
         transition: all 0.18s ease !important;
         white-space: normal !important;
@@ -185,9 +191,11 @@ st.html(
     .st-key-main_nav_tabs [data-testid="stTab"] span {
         color: #ffffff !important;
     }
-    .st-key-main_nav_tabs [data-testid="stTab"] p {
-        font-size: 1.04rem !important;
+    .st-key-main_nav_tabs [data-testid="stTab"] p,
+    .st-key-main_nav_tabs [data-testid="stTab"] p span {
+        font-size: 1.625rem !important;
         font-weight: 700 !important;
+        line-height: 1.25 !important;
         letter-spacing: 0.01em !important;
     }
     .st-key-main_nav_tabs [data-testid="stTab"]:nth-child(1) {
@@ -221,18 +229,28 @@ st.html(
         box-shadow: 0 4px 14px rgba(219, 39, 119, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.35) !important;
     }
     .st-key-btn_sidebar_open_saved button {
+        min-height: 2.85rem !important;
+    }
+    .st-key-btn_sidebar_open_saved button,
+    .st-key-btn_goto_saved_from_shortlist button,
+    [class*="st-key-btn_goto_saved_"] button {
         background: linear-gradient(135deg, #9333ea 0%, #db2777 100%) !important;
         border: 1.5px solid #f472b6 !important;
         color: #ffffff !important;
-        min-height: 2.85rem !important;
         font-weight: 700 !important;
         box-shadow: 0 3px 12px rgba(219, 39, 119, 0.32) !important;
     }
     .st-key-btn_sidebar_open_saved button p,
-    .st-key-btn_sidebar_open_saved button span {
+    .st-key-btn_sidebar_open_saved button span,
+    .st-key-btn_goto_saved_from_shortlist button p,
+    .st-key-btn_goto_saved_from_shortlist button span,
+    [class*="st-key-btn_goto_saved_"] button p,
+    [class*="st-key-btn_goto_saved_"] button span {
         color: #ffffff !important;
     }
-    .st-key-btn_sidebar_open_saved button:hover {
+    .st-key-btn_sidebar_open_saved button:hover,
+    .st-key-btn_goto_saved_from_shortlist button:hover,
+    [class*="st-key-btn_goto_saved_"] button:hover {
         filter: brightness(1.08) !important;
     }
     .st-key-presets_ls_bridge {
@@ -267,10 +285,14 @@ st.html(
             padding: 0.65rem 0.78rem !important;
         }
         .st-key-explore_kpi_grid [data-testid="stGridCell"] {
-            padding: 0.75rem 0.85rem 0.8rem 0.85rem !important;
+            padding: 0.55rem 0.75rem !important;
         }
         .st-key-saved_kpi_grid [data-testid="stGridCell"] {
-            padding: 0.55rem 0.7rem 0.6rem 0.7rem !important;
+            padding: 0.55rem 0.75rem !important;
+        }
+        .st-key-explore_kpi_grid [data-testid="stMetricLabel"] p,
+        .st-key-saved_kpi_grid [data-testid="stMetricLabel"] p {
+            font-size: 0.95rem !important;
         }
         .st-key-saved_kpi_grid [data-testid="stMetricValue"] {
             font-size: 1.45rem !important;
@@ -283,8 +305,9 @@ st.html(
             min-height: 3.0rem !important;
             padding: 0.6rem 0.65rem !important;
         }
-        .st-key-main_nav_tabs [data-testid="stTab"] p {
-            font-size: 0.92rem !important;
+        .st-key-main_nav_tabs [data-testid="stTab"] p,
+        .st-key-main_nav_tabs [data-testid="stTab"] p span {
+            font-size: 1.15rem !important;
         }
     }
     div[data-testid="stSidebarHeader"] {
@@ -2126,8 +2149,7 @@ with tab_explore:
         # ------------------------------------------------------------------------
         # FR-3.2: Panel Filter Kata Kunci Lokal & Range Slider Gaji Interaktif
         # ------------------------------------------------------------------------
-        with st.container(border=True):
-            st.markdown("**:material/bolt: Filter Hasil**")
+        with st.expander(":material/bolt: Filter Hasil", expanded=True):
             f_col1, f_col2, f_col3 = st.columns([2.2, 1.5, 1.3])
             with f_col1:
                 client_keyword = st.text_input(
@@ -2149,10 +2171,10 @@ with tab_explore:
                 sort_choice = st.selectbox(
                     "Urutkan",
                     options=[
+                        "Kuota Formasi Terbanyak",
                         "Default (Urutan API)",
                         "Gaji Maksimum Tertinggi",
                         "Gaji Minimum Tertinggi",
-                        "Kuota Formasi Terbanyak",
                         "Nama Instansi (A-Z)",
                     ],
                     index=0,
@@ -2351,12 +2373,14 @@ with tab_explore:
             )
             with kpi_grid.cell():
                 st.metric(
-                    label="Total Formasi",
+                    label=(
+                        f"Total Formasi ({format_ribuan(len(df_master))})"
+                        if total_formations_shown != len(df_master)
+                        else "Total Formasi"
+                    ),
                     value=format_ribuan(total_formations_shown),
                     icon=":material/list_alt:",
                 )
-                if total_formations_shown != len(df_master):
-                    st.caption(f"dari {format_ribuan(len(df_master))}")
             with kpi_grid.cell():
                 st.metric(
                     label="Total Kuota",
@@ -2371,16 +2395,14 @@ with tab_explore:
                 )
             with kpi_grid.cell():
                 st.metric(
-                    label="Shortlist",
+                    label=(
+                        f"Shortlist &nbsp; :green-badge[{format_ribuan(shortlisted_quota)} kuota]"
+                        if shortlisted_count > 0
+                        else "Shortlist"
+                    ),
                     value=format_ribuan(shortlisted_count),
                     icon=":material/bookmark_star:",
                 )
-                if shortlisted_count > 0:
-                    st.caption(
-                        f":green-badge[{format_ribuan(shortlisted_quota)} kuota]"
-                    )
-                else:
-                    st.caption("Centang tabel")
 
         # Panel Inspeksi Cepat Detail Deskripsi & Persyaratan Administrasi
         # Tanpa on_change="rerun": buka-tutup expander murni di browser (0 loading/request),
