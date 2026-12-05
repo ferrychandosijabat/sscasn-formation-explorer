@@ -178,9 +178,9 @@ st.html(
     .st-key-main_nav_tabs [data-testid="stTab"] {
         flex: 1 1 50% !important;
         justify-content: center !important;
-        min-height: 3.9rem !important;
+        min-height: 3.65rem !important;
         height: auto !important;
-        padding: 0.8rem 1.2rem !important;
+        padding: 0.75rem 1.15rem !important;
         border-radius: 0.75rem !important;
         transition: all 0.18s ease !important;
         white-space: normal !important;
@@ -193,7 +193,7 @@ st.html(
     }
     .st-key-main_nav_tabs [data-testid="stTab"] p,
     .st-key-main_nav_tabs [data-testid="stTab"] p span {
-        font-size: 1.625rem !important;
+        font-size: 1.5rem !important;
         font-weight: 700 !important;
         line-height: 1.25 !important;
         letter-spacing: 0.01em !important;
